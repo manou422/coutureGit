@@ -49,6 +49,20 @@ const PORT = process.env.PORT || 3000
 app.use(cors())
 app.use(express.json({ limit: '50mb' }))
 
+// En production, le site n'est pas joint directement : l'hébergeur place
+// son propre serveur devant, et c'est lui qui nous parle. Sans cette
+// ligne, `req.ip` vaudrait l'adresse de ce relais pour tout le monde —
+// et la limite d'essais plus bas, comptée par adresse, enfermerait tous
+// les visiteurs dans le même compteur : un seul acharné bloquerait la
+// famille entière.
+//
+// Le « 1 » dit de ne faire confiance qu'à un seul relais, le plus
+// proche. En faire confiance à davantage laisserait n'importe qui
+// annoncer l'adresse de son choix et contourner la limite. En
+// développement il n'y a pas de relais, l'en-tête est absent, et
+// `req.ip` reste l'adresse réelle.
+app.set('trust proxy', 1)
+
 
 // Réserve de connexions à MySQL. Plutôt que d'ouvrir puis fermer une
 // connexion à chaque requête (lent), on garde un petit lot ouvert et on
@@ -668,21 +682,126 @@ async function verifierReset(token) {
  *  Routes publiques
  * ------------------------------------------------------------------ */
 
+/* --- Limiter les essais en rafale ------------------------------------ *
+ *
+ * Un mot de passe se devine en l'essayant des milliers de fois. Rien
+ * n'en empêchait personne : le serveur répondait aussi vite qu'on lui
+ * demandait. Tant que l'adresse du site restait entre nous, c'était
+ * théorique ; un lien sur un CV la fait circuler.
+ *
+ * On compte donc les ÉCHECS par adresse, sur une fenêtre glissante. Une
+ * réussite efface le compteur : qui se trompe deux fois puis entre n'a
+ * rien à subir. Au-delà du plafond, on refuse jusqu'à la fin de la
+ * fenêtre.
+ *
+ * Le compte est tenu en mémoire, comme celui des visites : pas de table,
+ * pas de dépendance nouvelle — la production n'installe que les paquets
+ * déjà déclarés. Un redémarrage remet les compteurs à zéro, ce qui offre
+ * au mieux quelques essais de plus ; le serveur ne redémarre pas assez
+ * souvent pour que cela ouvre une brèche.
+ */
+const TENTATIVES_MAX   = 10
+const FENETRE_ESSAIS   = 15 * 60 * 1000
+const MAX_ADRESSES     = 5000   // garde-fou : la mémoire ne doit pas enfler sans fin
+
+const essaisRates = new Map()   // adresse -> { nombre, debut }
+
+
+// Oublie les fenêtres expirées. Appelé quand la carte devient grosse,
+// plutôt qu'à chaque requête : le ménage ne doit pas coûter plus que ce
+// qu'il économise.
+function nettoyerLesEssais(maintenant) {
+    for (const [adresse, essai] of essaisRates) {
+        if (maintenant - essai.debut >= FENETRE_ESSAIS) essaisRates.delete(adresse)
+    }
+}
+
+
+// Combien de millisecondes reste-t-il à patienter, ou 0 si la voie est
+// libre. Renvoyer l'attente plutôt qu'un simple oui/non permet de le
+// dire à la personne, et de remplir l'en-tête `Retry-After`.
+function attenteRestante(adresse) {
+    const essai = essaisRates.get(adresse)
+    if (!essai) return 0
+
+    const maintenant = Date.now()
+    const ecoule     = maintenant - essai.debut
+    if (ecoule >= FENETRE_ESSAIS) {
+        essaisRates.delete(adresse)
+        return 0
+    }
+    if (essai.nombre < TENTATIVES_MAX) return 0
+    return FENETRE_ESSAIS - ecoule
+}
+
+
+function noterUneTentative(adresse) {
+    const maintenant = Date.now()
+    if (essaisRates.size > MAX_ADRESSES) nettoyerLesEssais(maintenant)
+
+    const essai = essaisRates.get(adresse)
+    // La fenêtre court depuis le premier échec : elle ne se prolonge pas
+    // à chaque nouvel essai, sinon un acharné se bloquerait indéfiniment
+    // lui-même, ce qui n'est pas le but — on veut le ralentir, pas le
+    // bannir.
+    if (!essai || maintenant - essai.debut >= FENETRE_ESSAIS) {
+        essaisRates.set(adresse, { nombre: 1, debut: maintenant })
+        return
+    }
+    essai.nombre += 1
+}
+
+
+function oublierLesTentatives(adresse) {
+    essaisRates.delete(adresse)
+}
+
+
+// À poser devant les routes sensibles. Il ne fait que refuser : ce sont
+// les routes qui décident de ce qui compte. Là où l'on devine quelque
+// chose — mot de passe, jeton de réinitialisation — seuls les échecs
+// comptent, et une réussite efface tout. Là où la nuisance est l'envoi
+// lui-même — courriels de réinitialisation, création de comptes —
+// chaque tentative compte, réussie ou non.
+//
+// Refuse avec un 429 (« trop de requêtes ») et dit combien de temps
+// patienter.
+function limiterLesEssais(req, res, next) {
+    const attente = attenteRestante(req.ip)
+    if (!attente) return next()
+
+    const minutes = Math.ceil(attente / 60000)
+    res.set('Retry-After', String(Math.ceil(attente / 1000)))
+    return res.status(429).json({
+        erreur: `Trop de tentatives. Réessayez dans ${minutes} minute${minutes > 1 ? 's' : ''}.`
+    })
+}
+
 
 // CONNEXION.
 // Reçoit { email, motDePasse }, renvoie un jeton et le profil.
 // Le même message d'erreur est renvoyé si l'email est inconnu ou si le
 // mot de passe est faux : sinon la page permettrait de tester quelles
 // adresses sont inscrites.
-app.post('/api/login', async (req, res) => {
+app.post('/api/login', limiterLesEssais, async (req, res) => {
     const { email, motDePasse } = req.body
     const [rows] = await pool.query('SELECT * FROM utilisateurs WHERE mail = ?', [email])
-    if (!rows.length) return res.status(401).json({ erreur: 'Email ou mot de passe incorrect' })
+    if (!rows.length) {
+        noterUneTentative(req.ip)
+        return res.status(401).json({ erreur: 'Email ou mot de passe incorrect' })
+    }
 
     // bcrypt ne sait pas déchiffrer : il rehache le mot de passe saisi et
     // compare les deux empreintes.
     const valide = await bcrypt.compare(motDePasse, rows[0].Mdp)
-    if (!valide) return res.status(401).json({ erreur: 'Email ou mot de passe incorrect' })
+    if (!valide) {
+        noterUneTentative(req.ip)
+        return res.status(401).json({ erreur: 'Email ou mot de passe incorrect' })
+    }
+
+    // Entrée : le compteur repart de zéro. Qui se trompe deux fois puis
+    // se souvient de son mot de passe ne traîne pas ses essais derrière lui.
+    oublierLesTentatives(req.ip)
 
     await pool.query('UPDATE utilisateurs SET nombreConnexion = nombreConnexion + 1 WHERE id = ?', [rows[0].id])
     // Se connecter, c'est venir voir l'album : on le note comme n'importe
@@ -708,7 +827,11 @@ app.post('/api/login', async (req, res) => {
 // INSCRIPTION d'un nouveau membre.
 // Vérifie les champs et l'unicité de l'email, puis crée le compte avec
 // le mot de passe haché.
-app.post('/api/inscription', async (req, res) => {
+app.post('/api/inscription', limiterLesEssais, async (req, res) => {
+    // Chaque tentative compte : ce qu'on évite ici, c'est la création de
+    // comptes en série, et non la découverte d'un secret.
+    noterUneTentative(req.ip)
+
     const { nom, prenom, mail, motDePasse } = req.body
     if (!nom || !prenom || !mail || !motDePasse) {
         return res.status(400).json({ erreur: 'Tous les champs sont obligatoires' })
@@ -747,12 +870,18 @@ app.get('/api/mot-de-passe-oublie/config', (req, res) => {
 
 
 // DEMANDE de réinitialisation : envoie par email un lien valable 1 h.
-app.post('/api/mot-de-passe-oublie', async (req, res) => {
+app.post('/api/mot-de-passe-oublie', limiterLesEssais, async (req, res) => {
     if (!transport) {
         return res.status(503).json({ erreur: 'L\'envoi d\'emails n\'est pas configuré sur ce serveur.' })
     }
     const { mail } = req.body
     if (!mail) return res.status(400).json({ erreur: 'Adresse email requise' })
+
+    // Ici la nuisance n'est pas de deviner, mais de faire pleuvoir des
+    // courriels sur une boîte qui n'a rien demandé. Chaque envoi compte
+    // donc, abouti ou non — d'autant que la réponse est la même dans les
+    // deux cas, pour ne pas révéler qui est inscrit.
+    noterUneTentative(req.ip)
 
     const [rows] = await pool.query('SELECT id, prenom, mail, Mdp FROM utilisateurs WHERE mail = ?', [mail])
 
@@ -772,13 +901,16 @@ app.post('/api/mot-de-passe-oublie', async (req, res) => {
 
 
 // VALIDATION du nouveau mot de passe, avec le jeton reçu par email.
-app.post('/api/reinitialiser', async (req, res) => {
+app.post('/api/reinitialiser', limiterLesEssais, async (req, res) => {
     const { token, motDePasse } = req.body
     if (!motDePasse || motDePasse.length < 8) {
         return res.status(400).json({ erreur: 'Le mot de passe doit faire au moins 8 caractères' })
     }
     const utilisateur = await verifierReset(token)
     if (!utilisateur) {
+        // Un jeton refusé, c'est peut-être un lien périmé — ou quelqu'un
+        // qui en essaie au hasard. On compte, sans pouvoir distinguer.
+        noterUneTentative(req.ip)
         return res.status(400).json({ erreur: 'Ce lien est invalide ou a expiré. Refaites une demande.' })
     }
     const hash = await bcrypt.hash(motDePasse, 10)
