@@ -6,9 +6,11 @@
       trois chiffres en haut, puis les visites jour par jour, puis un
       récapitulatif par membre.
 
-      Le comptage est fait à la journée : quelqu'un qui se connecte dix
-      fois dans la même journée compte pour une visite. C'est bien
-      « combien de personnes sont venues », pas « combien de connexions ». -->
+      Deux comptages coexistent, et la page prend soin de les distinguer.
+      Les PERSONNES sont comptées à la journée : qui vient dix fois dans
+      la même journée compte pour une. Les VISITES, elles, comptent chaque
+      venue — toute consultation, et plus seulement les connexions. Deux
+      passages espacés d'une demi-heure font deux visites. -->
 <template>
     <div class="page">
         <h1>Fréquentation</h1>
@@ -27,32 +29,48 @@
                 <span class="chiffre">{{ stats.parJour.length }}</span>
                 <span class="libelle">jour{{ stats.parJour.length > 1 ? 's' : '' }} avec au moins une visite</span>
             </div>
+            <div class="tuile">
+                <span class="chiffre">{{ stats.totalVisites }}</span>
+                <span class="libelle">visite{{ stats.totalVisites > 1 ? 's' : '' }} enregistrée{{ stats.totalVisites > 1 ? 's' : '' }}</span>
+            </div>
         </div>
 
         <template v-if="stats">
             <h2>Visites par jour</h2>
-            <p class="note">Une personne n'est comptée qu'une fois par jour, même si elle se connecte plusieurs fois.</p>
+            <p class="note">
+                « Personnes » ne compte chacune qu'une fois par jour.
+                « Visites » compte chaque venue : revenir une demi-heure plus
+                tard en fait une seconde.
+            </p>
 
             <table v-if="stats.parJour.length">
                 <thead>
-                    <tr><th>Date</th><th class="nb">Personnes</th><th>Qui</th></tr>
+                    <tr><th>Date</th><th class="nb">Personnes</th><th class="nb">Visites</th><th>Qui</th></tr>
                 </thead>
                 <tbody>
                     <!-- Une ligne par jour ayant eu au moins une visite, du plus récent au plus ancien. -->
                     <tr v-for="j in stats.parJour" :key="j.jour">
                         <td class="date">{{ formaterDate(j.jour) }}</td>
                         <td class="nb"><span class="pastille">{{ j.personnes }}</span></td>
+                        <!-- Un tiret, et non un zéro, pour les journées antérieures
+                             au détail des visites : rien n'y a été compté, ce qui
+                             ne veut pas dire que personne n'est venu. -->
+                        <td class="nb">
+                            <span v-if="j.visites" class="pastille">{{ j.visites }}</span>
+                            <span v-else class="absent">—</span>
+                        </td>
                         <td class="qui">{{ j.qui }}</td>
                     </tr>
                 </tbody>
             </table>
-            <p v-else class="etat">Aucune connexion enregistrée pour l'instant.</p>
+            <p v-else class="etat">Aucune visite enregistrée pour l'instant.</p>
 
             <h2>Par membre</h2>
             <table>
                 <thead>
                     <tr>
                         <th>Membre</th>
+                        <th class="nb">Visites</th>
                         <th class="nb">Jours de visite</th>
                         <th>Dernière visite</th>
                     </tr>
@@ -64,16 +82,20 @@
                             {{ m.prenom }} {{ m.nom }}
                             <span v-if="m.type === 'admin'" class="badge">admin</span>
                         </td>
-                        <td class="nb"><span class="pastille">{{ m.joursDeVisite }}</span></td>
-                        <td class="date">
-                            {{ m.derniereVisite ? formaterDate(m.derniereVisite) : '—' }}
+                        <td class="nb">
+                            <span v-if="m.visites" class="pastille">{{ m.visites }}</span>
+                            <span v-else class="absent">—</span>
                         </td>
+                        <td class="nb"><span class="pastille">{{ m.joursDeVisite }}</span></td>
+                        <td class="date">{{ derniereVenue(m) }}</td>
                     </tr>
                 </tbody>
             </table>
             <p class="note">
-                Le journal a commencé le jour où cette page a été installée : les
-                connexions antérieures n'y figurent pas.
+                Les jours de visite remontent à l'installation de cette page.
+                Le détail des visites, lui, ne commence qu'à la mise en place de
+                ce comptage : les colonnes marquées d'un tiret sont antérieures,
+                et non vides.
             </p>
         </template>
 
@@ -107,6 +129,24 @@ onMounted(async () => {
         erreur.value = 'Erreur de connexion au serveur'
     }
 })
+
+// La dernière venue d'un membre : son jour, et l'heure quand on la
+// connaît. Les deux sources ne coïncident pas toujours — `derniereVisite`
+// remonte au début du journal, `derniereHeure` seulement au début du
+// comptage détaillé — d'où la comparaison des jours avant d'afficher une
+// heure, qui sinon se rapporterait à une autre date que celle montrée.
+function derniereVenue(membre) {
+    if (!membre.derniereVisite) return '—'
+
+    const jour = formaterDate(membre.derniereVisite)
+    if (!membre.derniereHeure) return jour
+
+    const [jourDetaille, heure] = membre.derniereHeure.split(' ')
+    if (jourDetaille !== membre.derniereVisite) return jour
+
+    return `${jour} à ${heure.replace(':', 'h')}`
+}
+
 
 // La date arrive en AAAA-MM-JJ. On la découpe plutôt que de passer par
 // `new Date()`, qui interpréterait la chaîne en UTC et pourrait afficher
@@ -183,6 +223,9 @@ tbody tr:last-child td { border-bottom: none; }
 td.date { color: #333; }
 td.qui { color: #777; font-size: 0.85rem; }
 .nb { text-align: center; width: 130px; }
+/* Le tiret d'une valeur qu'on n'a pas : discret, pour qu'il ne se lise
+   pas comme un zéro. */
+.absent { color: #bbb; }
 .pastille {
     display: inline-block;
     min-width: 26px;

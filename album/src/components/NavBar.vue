@@ -47,6 +47,11 @@
              (classe router-link-active, stylée plus bas). -->
         <RouterLink to="/">Accueil</RouterLink>
 
+        <!-- Tout ce qui suit demande un compte. Sans jeton, ces entrées ne
+             mèneraient qu'à la page de connexion, et la liste des
+             catégories resterait vide, le serveur refusant de la donner.
+             Mieux vaut un menu court et vrai qu'un menu complet qui bute. -->
+        <template v-if="estConnecte">
         <div class="groupe-galerie">
             <!-- « Galerie » ne mène nulle part : elle déplie et replie la
                  liste des catégories, rien d'autre. On regarde donc les
@@ -141,10 +146,12 @@
         <RouterLink v-if="estAdmin" to="/ajouter">Ajouter</RouterLink>
         <RouterLink v-if="estAdmin" to="/statistiques">Fréquentation</RouterLink>
         <RouterLink to="/compte">Compte</RouterLink>
+        </template>
 
-        <!-- `margin-top: auto` pousse le bouton en bas, quel que soit le
-             nombre de liens au-dessus. -->
-        <button type="button" class="deconnexion" @click="seDeconnecter">
+        <!-- `margin-top: auto` pousse l'un ou l'autre en bas, quel que soit
+             le nombre de liens au-dessus. Même dessin, même place : seule
+             la flèche change de sens, et sort au lieu d'entrer. -->
+        <button v-if="estConnecte" type="button" class="bas-du-menu" @click="seDeconnecter">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
@@ -153,13 +160,22 @@
             </svg>
             Déconnexion
         </button>
+        <RouterLink v-else to="/login" class="bas-du-menu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+                <polyline points="10 17 15 12 10 7" />
+                <line x1="15" y1="12" x2="3" y2="12" />
+            </svg>
+            Se connecter
+        </RouterLink>
     </nav>
 </template>
 
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { estAdmin, deconnecter, categories, sansCategorie, chargerCategories } from '../stores/auth.js'
+import { estAdmin, estConnecte, deconnecter, categories, sansCategorie, chargerCategories } from '../stores/auth.js'
 
 // `useRoute` donne la page courante (son chemin, ses paramètres) ;
 // `useRouter` sert à en changer par le code.
@@ -176,12 +192,21 @@ const ouvert = ref(!!route.query.categorie)
 // des catégories, et vaut sur toutes les tailles d'écran.
 const menuOuvert = ref(false)
 
+// Les catégories ne se demandent qu'avec un compte : le serveur les
+// refuse aux autres, et le menu ne les montre pas davantage. Inutile
+// d'aller chercher un refus.
+function chargerSiConnecte() {
+    if (estConnecte.value) chargerCategories()
+}
+
 // `onMounted` : à exécuter une fois que le composant est affiché.
 // C'est le moment habituel pour aller chercher des données.
-onMounted(chargerCategories)
+onMounted(chargerSiConnecte)
 
 // La liste change quand une création est ajoutée, modifiée ou supprimée.
-watch(() => route.fullPath, chargerCategories)
+// Et se connecter depuis l'accueil la rend soudain accessible : ce même
+// appel la remplit alors, sans qu'il faille un autre déclencheur.
+watch(() => route.fullPath, chargerSiConnecte)
 
 // Toute navigation referme le menu : sur téléphone il couvre la page, et
 // le laisser ouvert masquerait l'écran qu'on vient justement de demander.
@@ -393,8 +418,12 @@ nav > a.router-link-active {
     padding: 6px 8px;
 }
 
-/* `margin-top: auto` pousse ce bouton tout en bas de la colonne. */
-.deconnexion {
+/* `margin-top: auto` pousse cette entrée tout en bas de la colonne.
+   Elle est un bouton quand on est connecté (« Déconnexion », qui agit
+   sur place) et un lien sinon (« Se connecter », qui mène ailleurs) :
+   d'où les remises à zéro qui valent pour les deux, et le
+   `text-decoration` que réclame le lien. */
+.bas-du-menu {
     margin-top: auto;
     display: flex;
     align-items: center;
@@ -408,14 +437,15 @@ nav > a.router-link-active {
     font-family: inherit;
     font-size: 0.9rem;
     text-align: left;
+    text-decoration: none;
     cursor: pointer;
     transition: background 0.2s, border-color 0.2s;
 }
-.deconnexion:hover {
+.bas-du-menu:hover {
     background-color: rgba(255, 255, 255, 0.15);
     border-color: rgba(255, 255, 255, 0.6);
 }
-.deconnexion svg { width: 17px; height: 17px; flex-shrink: 0; }
+.bas-du-menu svg { width: 17px; height: 17px; flex-shrink: 0; }
 
 
 /* ===================================================================

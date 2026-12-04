@@ -51,7 +51,11 @@ const router = createRouter({
         { path: '/inscription',        component: InscriptionView },
         { path: '/mot-de-passe-oublie', component: MotDePasseOublieView },
         { path: '/reinitialiser/:token', component: ReinitialiserView },
-        { path: '/',                component: HomeView,        meta: { requiresAuth: true } },
+        // L'accueil est ouvert à tous : c'est la vitrine. Elle ne montre
+        // qu'un titre et un dessin livré avec le site — aucune création,
+        // rien qui vienne de la base. Qui arrive sans compte y est
+        // accueilli, et le menu lui propose de se connecter.
+        { path: '/',                component: HomeView },
         { path: '/galerie',         component: GalerieView,     meta: { requiresAuth: true } },
         { path: '/categories',      component: CategoriesView,  meta: { requiresAuth: true } },
         { path: '/projets',         component: ProjetsView,     meta: { requiresAuth: true } },
@@ -73,11 +77,15 @@ const router = createRouter({
 // refuse pour de bon (`authentifier` / `adminSeulement`). Ici, on évite
 // simplement d'afficher une page vide à qui n'y a pas droit.
 router.beforeEach(async (to) => {
-    if (!to.meta.requiresAuth) return  // page publique : rien à vérifier
-
     // Resynchronise le profil (donc le rôle) depuis le serveur au premier
-    // chargement : le localStorage seul peut être périmé.
+    // chargement : le localStorage seul peut être périmé. C'est fait même
+    // pour une page ouverte, car c'est ce profil qui décide du menu —
+    // le menu complet, ou le seul « Se connecter ». Sans jeton, l'appel
+    // ne part pas : un visiteur n'attend rien.
     const utilisateur = await assurerSynchro()
+
+    if (!to.meta.requiresAuth) return  // page ouverte : rien à vérifier
+
     if (!utilisateur) return '/login'
 
     // Connecté mais pas administratrice : on renvoie à l'accueil.

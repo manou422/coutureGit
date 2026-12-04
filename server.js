@@ -178,6 +178,39 @@ function verifierToken(token) {
 //
 // Authentifie donc la requête — et le rôle est relu en base à chaque
 // appel : un jeton ne doit jamais être la source de vérité sur les droits.
+/* ------------------------------------------------------------------ *
+ *  Noter les visites
+ * ------------------------------------------------------------------ */
+
+// Au-delà de cette durée sans rien demander, on considère que la personne
+// est repartie : son retour compte pour une nouvelle visite. Une demi-heure
+// est l'usage courant sur le web.
+const DELAI_VISITE = 30 * 60 * 1000
+
+// La dernière visite notée de chacun, gardée en mémoire : sans cela il
+// faudrait interroger la base à chaque requête, et afficher une galerie
+// en déclenche une vingtaine. Un redémarrage vide cette mémoire — au pire
+// une visite de plus est notée au retour, ce qui ne fausse rien de grave.
+const dernieresVisites = new Map()
+
+// Note le passage de quelqu'un, au plus une fois par demi-heure.
+//
+// Les deux tables sont tenues ensemble : `visites` garde le détail, et
+// `connexions` reste le relevé à la journée, dont l'historique est
+// antérieur à `visites`. Écrire dans les deux, c'est pouvoir montrer
+// l'ancien et le nouveau sur la même page.
+async function noterLaVisite(utilisateurId) {
+    const maintenant = Date.now()
+    const derniere   = dernieresVisites.get(utilisateurId)
+    if (derniere && maintenant - derniere < DELAI_VISITE) return
+
+    dernieresVisites.set(utilisateurId, maintenant)
+    await pool.query('INSERT INTO visites (utilisateurId, moment) VALUES (?, NOW())', [utilisateurId])
+    // INSERT IGNORE : la 2e visite du jour ne crée pas de doublon.
+    await pool.query('INSERT IGNORE INTO connexions (utilisateurId, jour) VALUES (?, CURDATE())', [utilisateurId])
+}
+
+
 async function authentifier(req, res, next) {
     // Le site envoie le jeton dans l'en-tête « Authorization: Bearer xxx ».
     const entete = req.headers.authorization || ''
@@ -192,6 +225,12 @@ async function authentifier(req, res, next) {
 
     // Range le profil pour que la route qui suit puisse s'en servir.
     req.utilisateur = rows[0]
+
+    // Toute requête identifiée vaut consultation du site. On ne l'attend
+    // pas, et une panne d'écriture ne doit jamais empêcher de regarder
+    // l'album : la fréquentation est un journal, pas une condition.
+    noterLaVisite(rows[0].id).catch(() => {})
+
     next()  // tout va bien : on passe à la route
 }
 
@@ -304,6 +343,25 @@ async function creerLesTables() {
             photo      LONGBLOB,
             CONSTRAINT fk_photos_creation FOREIGN KEY (creationId)
                 REFERENCES creations(id) ON DELETE CASCADE
+        )
+    `)
+
+    // Les visites, au détail. `connexions` ci-dessus ne retient qu'un jour
+    // par personne, et seulement à la connexion : qui reste identifié une
+    // semaine et regarde l'album chaque soir n'y figurait qu'une fois.
+    // Cette table-ci note chaque passage, avec son heure.
+    //
+    // Une visite n'est pas une requête : afficher une galerie en déclenche
+    // vingt. C'est une venue, regroupée par `DELAI_VISITE` (voir
+    // noterLaVisite plus bas).
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS visites (
+            id            INT AUTO_INCREMENT PRIMARY KEY,
+            utilisateurId INT NOT NULL,
+            moment        DATETIME NOT NULL,
+            CONSTRAINT fk_visites_utilisateur FOREIGN KEY (utilisateurId)
+                REFERENCES utilisateurs(id) ON DELETE CASCADE,
+            INDEX idx_visites_personne_moment (utilisateurId, moment)
         )
     `)
 
@@ -602,8 +660,10 @@ app.post('/api/login', async (req, res) => {
     if (!valide) return res.status(401).json({ erreur: 'Email ou mot de passe incorrect' })
 
     await pool.query('UPDATE utilisateurs SET nombreConnexion = nombreConnexion + 1 WHERE id = ?', [rows[0].id])
-    // INSERT IGNORE : la 2e connexion du jour ne crée pas de doublon.
-    await pool.query('INSERT IGNORE INTO connexions (utilisateurId, jour) VALUES (?, CURDATE())', [rows[0].id])
+    // Se connecter, c'est venir voir l'album : on le note comme n'importe
+    // quelle autre consultation. `nombreConnexion` ci-dessus continue de
+    // compter les connexions elles-mêmes, qui sont autre chose.
+    await noterLaVisite(rows[0].id)
 
     // Jeton valable 7 jours, que le site rangera dans le localStorage.
     const token = signerToken({ id: rows[0].id, exp: Date.now() + DUREE_SESSION })
@@ -1225,10 +1285,14 @@ app.get('/api/statistiques', authentifier, adminSeulement, async (req, res) => {
     // Les 90 derniers jours ayant eu au moins une visite, avec le nombre de
     // personnes et leurs noms (GROUP_CONCAT colle les noms du jour en une
     // seule chaîne, que la page affiche telle quelle).
+    // `visites` compte les passages du jour ; il vaut 0 pour les journées
+    // antérieures à cette table, qui n'en garde pas la trace. La colonne
+    // `personnes`, elle, remonte à l'origine du journal.
     const [parJour] = await pool.query(`
         SELECT DATE_FORMAT(cx.jour, '%Y-%m-%d') AS jour,
                COUNT(*) AS personnes,
-               GROUP_CONCAT(CONCAT(u.prenom, ' ', u.nom) ORDER BY u.prenom SEPARATOR ', ') AS qui
+               GROUP_CONCAT(CONCAT(u.prenom, ' ', u.nom) ORDER BY u.prenom SEPARATOR ', ') AS qui,
+               (SELECT COUNT(*) FROM visites v WHERE DATE(v.moment) = cx.jour) AS visites
         FROM connexions cx
         JOIN utilisateurs u ON u.id = cx.utilisateurId
         GROUP BY cx.jour
@@ -1241,7 +1305,10 @@ app.get('/api/statistiques', authentifier, adminSeulement, async (req, res) => {
     const [membres] = await pool.query(`
         SELECT u.id, u.prenom, u.nom, u.type, u.nombreConnexion,
                DATE_FORMAT(MAX(cx.jour), '%Y-%m-%d') AS derniereVisite,
-               COUNT(cx.id) AS joursDeVisite
+               COUNT(cx.id) AS joursDeVisite,
+               (SELECT COUNT(*) FROM visites v WHERE v.utilisateurId = u.id) AS visites,
+               (SELECT DATE_FORMAT(MAX(v.moment), '%Y-%m-%d %H:%i')
+                FROM visites v WHERE v.utilisateurId = u.id) AS derniereHeure
         FROM utilisateurs u
         LEFT JOIN connexions cx ON cx.utilisateurId = u.id
         GROUP BY u.id, u.prenom, u.nom, u.type, u.nombreConnexion
@@ -1249,16 +1316,24 @@ app.get('/api/statistiques', authentifier, adminSeulement, async (req, res) => {
     `)
     // Le nombre d'inscrits, affiché dans la première tuile.
     const [total] = await pool.query('SELECT COUNT(*) AS nombre FROM utilisateurs')
+    // Le total des passages, toutes personnes confondues.
+    const [passages] = await pool.query('SELECT COUNT(*) AS nombre FROM visites')
 
     res.json({
-        parJour: parJour.map(r => ({ jour: r.jour, personnes: Number(r.personnes), qui: r.qui })),
+        parJour: parJour.map(r => ({
+            jour: r.jour, personnes: Number(r.personnes),
+            qui: r.qui, visites: Number(r.visites)
+        })),
         membres: membres.map(r => ({
             id: r.id, prenom: r.prenom, nom: r.nom, type: r.type,
             nombreConnexion: Number(r.nombreConnexion),
             derniereVisite: r.derniereVisite,
-            joursDeVisite: Number(r.joursDeVisite)
+            joursDeVisite: Number(r.joursDeVisite),
+            visites: Number(r.visites),
+            derniereHeure: r.derniereHeure
         })),
-        nombreMembres: Number(total[0].nombre)
+        nombreMembres: Number(total[0].nombre),
+        totalVisites: Number(passages[0].nombre)
     })
 })
 
