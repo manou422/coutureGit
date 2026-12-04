@@ -47,11 +47,6 @@
              (classe router-link-active, stylée plus bas). -->
         <RouterLink to="/">Accueil</RouterLink>
 
-        <!-- Tout ce qui suit demande un compte. Sans jeton, ces entrées ne
-             mèneraient qu'à la page de connexion, et la liste des
-             catégories resterait vide, le serveur refusant de la donner.
-             Mieux vaut un menu court et vrai qu'un menu complet qui bute. -->
-        <template v-if="estConnecte">
         <div class="groupe-galerie">
             <!-- « Galerie » ne mène nulle part : elle déplie et replie la
                  liste des catégories, rien d'autre. On regarde donc les
@@ -132,6 +127,13 @@
             </div>
         </div>
 
+        <!-- Ce qui suit demande un compte. Les projets en cours restent
+             entre nous : l'album publié montre ce qui est fini. Les
+             supports et le compte n'intéressent que les membres, et le
+             serveur les refuse aux autres — les afficher ne mènerait
+             qu'à la page de connexion. -->
+        <template v-if="estConnecte">
+
         <!-- Sous les catégories, et hors du groupe « Galerie » : les projets
              en cours ne sont pas une catégorie de plus, mais l'autre versant
              de l'album — ce qui se fait, à côté de ce qui est fini. -->
@@ -192,21 +194,16 @@ const ouvert = ref(!!route.query.categorie)
 // des catégories, et vaut sur toutes les tailles d'écran.
 const menuOuvert = ref(false)
 
-// Les catégories ne se demandent qu'avec un compte : le serveur les
-// refuse aux autres, et le menu ne les montre pas davantage. Inutile
-// d'aller chercher un refus.
-function chargerSiConnecte() {
-    if (estConnecte.value) chargerCategories()
-}
-
 // `onMounted` : à exécuter une fois que le composant est affiché.
-// C'est le moment habituel pour aller chercher des données.
-onMounted(chargerSiConnecte)
+// C'est le moment habituel pour aller chercher des données. Les
+// catégories se demandent sans compte : le serveur répond à tous, en
+// taisant seulement les masquées.
+onMounted(chargerCategories)
 
 // La liste change quand une création est ajoutée, modifiée ou supprimée.
-// Et se connecter depuis l'accueil la rend soudain accessible : ce même
-// appel la remplit alors, sans qu'il faille un autre déclencheur.
-watch(() => route.fullPath, chargerSiConnecte)
+// Se connecter la change aussi : l'administratrice y gagne les
+// catégories masquées, que ce même appel va chercher.
+watch(() => route.fullPath, chargerCategories)
 
 // Toute navigation referme le menu : sur téléphone il couvre la page, et
 // le laisser ouvert masquerait l'écran qu'on vient justement de demander.

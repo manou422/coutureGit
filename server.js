@@ -211,6 +211,31 @@ async function noterLaVisite(utilisateurId) {
 }
 
 
+// Même travail, mais sans refuser personne : l'album se regarde sans
+// compte. Un jeton valable donne un profil — et donc les catégories
+// masquées à l'administratrice, les projets en cours aux membres ; son
+// absence laisse simplement passer, en visiteur.
+//
+// Un jeton présent mais périmé ne fait pas échouer la requête : on
+// regarde l'album en visiteur. Le site, lui, apprend que la session a
+// expiré au premier appel réservé aux membres.
+async function authentifierSiPossible(req, res, next) {
+    const entete  = req.headers.authorization || ''
+    const payload = verifierToken(entete.startsWith('Bearer ') ? entete.slice(7) : null)
+    if (!payload) return next()
+
+    const [rows] = await pool.query(
+        'SELECT id, nom, prenom, type, nombreConnexion, mail FROM utilisateurs WHERE id = ?',
+        [payload.id]
+    )
+    if (!rows.length) return next()
+
+    req.utilisateur = rows[0]
+    noterLaVisite(rows[0].id).catch(() => {})
+    next()
+}
+
+
 async function authentifier(req, res, next) {
     // Le site envoie le jeton dans l'en-tête « Authorization: Bearer xxx ».
     const entete = req.headers.authorization || ''
@@ -909,13 +934,25 @@ async function titreDejaPris(titre, sauf = null) {
 const JOINTURE_VISIBILITE = 'LEFT JOIN categories cat ON cat.nom = c.categorie'
 const CONDITION_VISIBLE   = '(cat.id IS NULL OR cat.visible = 1)'
 
-// Morceau de SQL à coller sous un WHERE déjà commencé. Vide pour
-// l'administratrice, qui voit tout ; sinon « AND (…) ».
+// Morceau de SQL à coller sous un WHERE déjà commencé. Il dit ce que la
+// personne a le droit de voir, et il y a trois niveaux :
+//
+//   administratrice : tout ;
+//   membre          : tout, sauf les catégories masquées ;
+//   visiteur        : l'album publié — les créations terminées des
+//                     catégories visibles. Les projets en cours restent
+//                     entre nous.
+//
+// Les trois cas sont réunis ici, et non répartis dans chaque route :
+// c'est la règle de confidentialité du site, elle doit se lire d'un seul
+// endroit et ne pas pouvoir être oubliée quelque part.
 //
 // Dans les requêtes ci-dessous, l'appel est mis sur sa propre ligne pour
 // qu'on lise la condition à sa place naturelle.
 function filtreVisibilite(utilisateur) {
-    return utilisateur.type === 'admin' ? '' : `AND ${CONDITION_VISIBLE}`
+    if (utilisateur?.type === 'admin') return ''
+    if (utilisateur) return `AND ${CONDITION_VISIBLE}`
+    return `AND ${CONDITION_VISIBLE} AND c.enCours = 0`
 }
 
 // Les images sont stockées en « data URL », une chaîne de la forme :
@@ -988,7 +1025,7 @@ function normaliserImages(corps) {
 // Liste SANS les images : quelques centaines d'octets au lieu de plusieurs
 // Mo. La galerie s'affiche aussitôt, chaque vignette se charge ensuite
 // pour son compte via /api/photos/:id/image.
-app.get('/api/photos', authentifier, async (req, res) => {
+app.get('/api/photos', authentifierSiPossible, async (req, res) => {
     // La requête est assemblée morceau par morceau : `conditions` recueille
     // les filtres, `valeurs` ce qui ira à la place des `?`. Les valeurs ne
     // sont jamais collées dans le texte SQL — c'est ce qui rend l'injection
@@ -1009,11 +1046,17 @@ app.get('/api/photos', authentifier, async (req, res) => {
     // `?enCours=1` ne renvoie que les projets en cours ; sans ce paramètre,
     // la galerie ne montre que les créations terminées. Les deux listes
     // sont donc disjointes : une création est à un endroit, jamais aux deux.
-    conditions.push(req.query.enCours === '1' ? 'c.enCours = 1' : 'c.enCours = 0')
+    //
+    // Un visiteur sans compte n'a droit qu'aux créations terminées : le
+    // paramètre est alors ignoré plutôt que refusé, et il reçoit l'album
+    // publié. Même règle que filtreVisibilite, qui couvre les routes
+    // voisines.
+    const veutLesProjets = req.query.enCours === '1' && !!req.utilisateur
+    conditions.push(veutLesProjets ? 'c.enCours = 1' : 'c.enCours = 0')
 
     // Une catégorie masquée demandée explicitement — adresse devinée, page
     // gardée en favori — ne renvoie rien de plus que la galerie complète.
-    if (req.utilisateur.type !== 'admin') conditions.push(CONDITION_VISIBLE)
+    if (req.utilisateur?.type !== 'admin') conditions.push(CONDITION_VISIBLE)
 
     const filtres = conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
 
@@ -1052,7 +1095,7 @@ app.get('/api/photos', authentifier, async (req, res) => {
 // Catégories déclarées, avec le nombre de créations de chacune. Une
 // catégorie encore vide apparaît donc, avec un compte à zéro. Les
 // catégories masquées ne sortent que pour l'administratrice.
-app.get('/api/categories', authentifier, async (req, res) => {
+app.get('/api/categories', authentifierSiPossible, async (req, res) => {
     // Les projets en cours sont décomptés : ils ne s'affichent pas dans la
     // galerie, et les faire compter ici annoncerait « 3 créations » sur une
     // catégorie qui n'en montre que deux. La condition est portée par le
@@ -1062,7 +1105,7 @@ app.get('/api/categories', authentifier, async (req, res) => {
         SELECT cat.id, cat.nom, cat.visible, COUNT(c.id) AS nombre
         FROM categories cat
         LEFT JOIN creations c ON c.categorie = cat.nom AND c.enCours = 0
-        ${req.utilisateur.type === 'admin' ? '' : 'WHERE cat.visible = 1'}
+        ${req.utilisateur?.type === 'admin' ? '' : 'WHERE cat.visible = 1'}
         GROUP BY cat.id, cat.nom, cat.visible
         ORDER BY cat.nom
     `)
@@ -1338,7 +1381,7 @@ app.get('/api/statistiques', authentifier, adminSeulement, async (req, res) => {
 })
 
 // Une image quelconque, par son identifiant propre.
-app.get('/api/images/:imageId', authentifier, async (req, res) => {
+app.get('/api/images/:imageId', authentifierSiPossible, async (req, res) => {
     const [rows] = await pool.query(`
         SELECT p.photo FROM photos p
         JOIN creations c ON c.id = p.creationId
@@ -1351,7 +1394,7 @@ app.get('/api/images/:imageId', authentifier, async (req, res) => {
 })
 
 // Photo de couverture d'une création (la première dans l'ordre).
-app.get('/api/photos/:id/image', authentifier, async (req, res) => {
+app.get('/api/photos/:id/image', authentifierSiPossible, async (req, res) => {
     const [rows] = await pool.query(`
         SELECT p.photo FROM photos p
         JOIN creations c ON c.id = p.creationId
@@ -1367,7 +1410,7 @@ app.get('/api/photos/:id/image', authentifier, async (req, res) => {
 // Détail d'une création : ses métadonnées et la liste de ses photos,
 // sous forme d'identifiants seulement — chacune est ensuite chargée
 // séparément par la page.
-app.get('/api/photos/:id', authentifier, async (req, res) => {
+app.get('/api/photos/:id', authentifierSiPossible, async (req, res) => {
     const [rows] = await pool.query(`
         SELECT c.id, c.titre, c.description, c.categorie, c.enCours
         FROM creations c

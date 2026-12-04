@@ -56,12 +56,16 @@ const router = createRouter({
         // rien qui vienne de la base. Qui arrive sans compte y est
         // accueilli, et le menu lui propose de se connecter.
         { path: '/',                component: HomeView },
-        { path: '/galerie',         component: GalerieView,     meta: { requiresAuth: true } },
-        { path: '/categories',      component: CategoriesView,  meta: { requiresAuth: true } },
+        // La galerie et les catégories sont ouvertes : l'album se regarde
+        // sans compte. Le serveur n'en montre pour autant que la partie
+        // publiée — créations terminées, catégories visibles (voir
+        // filtreVisibilite). Ajouter et modifier restent réservés.
+        { path: '/galerie',         component: GalerieView },
+        { path: '/categories',      component: CategoriesView },
         { path: '/projets',         component: ProjetsView,     meta: { requiresAuth: true } },
         { path: '/supports',        component: SupportsView,    meta: { requiresAuth: true } },
         { path: '/statistiques',    component: StatistiquesView, meta: { requiresAuth: true, adminOnly: true } },
-        { path: '/description/:id', component: DescriptionView, meta: { requiresAuth: true } },
+        { path: '/description/:id', component: DescriptionView },
         { path: '/ajouter',         component: AjouterView,     meta: { requiresAuth: true, adminOnly: true } },
         { path: '/modifier/:id',    component: ModifierView,    meta: { requiresAuth: true, adminOnly: true } },
         { path: '/compte',          component: CompteView,      meta: { requiresAuth: true } },

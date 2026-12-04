@@ -211,13 +211,13 @@ sécurité, elle, est entièrement du côté serveur.
 | `POST /api/mot-de-passe-oublie` | tous | envoie le lien de réinitialisation |
 | `POST /api/reinitialiser` | tous | applique le nouveau mot de passe |
 | `GET` `PUT` `DELETE /api/utilisateurs/:id` | soi-même | fiche, modification, suppression |
-| `GET /api/photos` | connecté | la liste des créations terminées, sans les images |
+| `GET /api/photos` | **tous** | la liste des créations terminées, sans les images |
 | `GET /api/photos?enCours=1` | connecté | la liste des projets en cours |
-| `GET /api/photos/:id` | connecté | une création et les id de ses photos |
-| `GET /api/photos/:id/image` | connecté | l'image de couverture (plus utilisée par le site) |
-| `GET /api/images/:imageId` | connecté | une photo précise |
+| `GET /api/photos/:id` | **tous** | une création et les id de ses photos |
+| `GET /api/photos/:id/image` | **tous** | l'image de couverture (plus utilisée par le site) |
+| `GET /api/images/:imageId` | **tous** | une photo précise |
 | `POST` `PUT` `DELETE /api/photos` | admin | ajouter, modifier, supprimer |
-| `GET /api/categories` | connecté | la liste, avec les compteurs |
+| `GET /api/categories` | **tous** | la liste, avec les compteurs |
 | `GET /api/supports` | connecté | les supports et leurs compteurs |
 | `POST` `PUT` `DELETE /api/supports` | admin | ajouter, modifier, supprimer |
 | `POST` `PUT` `DELETE /api/categories` | admin | créer, renommer, supprimer |
