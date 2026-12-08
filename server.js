@@ -1067,24 +1067,25 @@ const JOINTURE_VISIBILITE = 'LEFT JOIN categories cat ON cat.nom = c.categorie'
 const CONDITION_VISIBLE   = '(cat.id IS NULL OR cat.visible = 1)'
 
 // Morceau de SQL à coller sous un WHERE déjà commencé. Il dit ce que la
-// personne a le droit de voir, et il y a trois niveaux :
+// personne a le droit de voir, et la règle tient en deux lignes :
 //
 //   administratrice : tout ;
-//   membre          : tout, sauf les catégories masquées ;
-//   visiteur        : l'album publié — les créations terminées des
-//                     catégories visibles. Les projets en cours restent
-//                     entre nous.
+//   tous les autres : tout, sauf les catégories masquées — qu'on ait un
+//                     compte ou non.
 //
-// Les trois cas sont réunis ici, et non répartis dans chaque route :
-// c'est la règle de confidentialité du site, elle doit se lire d'un seul
-// endroit et ne pas pouvoir être oubliée quelque part.
+// Le site est une vitrine : créations terminées, projets en cours et
+// supports se regardent sans s'inscrire. Ce qui reste privé n'est plus
+// une catégorie de contenu, mais ce qu'on marque explicitement masqué —
+// et ce qui touche aux personnes : les comptes, la fréquentation.
+//
+// La règle est réunie ici, et non répartie dans chaque route : c'est la
+// confidentialité du site, elle doit se lire d'un seul endroit et ne pas
+// pouvoir être oubliée quelque part.
 //
 // Dans les requêtes ci-dessous, l'appel est mis sur sa propre ligne pour
 // qu'on lise la condition à sa place naturelle.
 function filtreVisibilite(utilisateur) {
-    if (utilisateur?.type === 'admin') return ''
-    if (utilisateur) return `AND ${CONDITION_VISIBLE}`
-    return `AND ${CONDITION_VISIBLE} AND c.enCours = 0`
+    return utilisateur?.type === 'admin' ? '' : `AND ${CONDITION_VISIBLE}`
 }
 
 // Les images sont stockées en « data URL », une chaîne de la forme :
@@ -1179,12 +1180,9 @@ app.get('/api/photos', authentifierSiPossible, async (req, res) => {
     // la galerie ne montre que les créations terminées. Les deux listes
     // sont donc disjointes : une création est à un endroit, jamais aux deux.
     //
-    // Un visiteur sans compte n'a droit qu'aux créations terminées : le
-    // paramètre est alors ignoré plutôt que refusé, et il reçoit l'album
-    // publié. Même règle que filtreVisibilite, qui couvre les routes
-    // voisines.
-    const veutLesProjets = req.query.enCours === '1' && !!req.utilisateur
-    conditions.push(veutLesProjets ? 'c.enCours = 1' : 'c.enCours = 0')
+    // Le paramètre vaut pour tout le monde : les projets en cours se
+    // regardent sans compte, comme le reste.
+    conditions.push(req.query.enCours === '1' ? 'c.enCours = 1' : 'c.enCours = 0')
 
     // Une catégorie masquée demandée explicitement — adresse devinée, page
     // gardée en favori — ne renvoie rien de plus que la galerie complète.
@@ -1363,9 +1361,12 @@ function nettoyerLienSupport(valeur, type) {
 }
 
 
-// LISTE des supports, pour tout membre connecté. Les plus utilisés
-// d'abord : c'est l'ordre qui renseigne le plus sur un tel inventaire.
-app.get('/api/supports', authentifier, async (req, res) => {
+// LISTE des supports, ouverte à tous. Les plus utilisés d'abord : c'est
+// l'ordre qui renseigne le plus sur un tel inventaire. Rien n'y est
+// personnel — des titres de livres, de magazines et des adresses de
+// sites — et savoir d'où viennent les modèles fait partie de ce qu'on
+// vient voir.
+app.get('/api/supports', authentifierSiPossible, async (req, res) => {
     const [lignes] = await pool.query(`
         SELECT id, nom, type, lien, nombre FROM supports
         ORDER BY nombre DESC, nom

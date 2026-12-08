@@ -62,8 +62,11 @@ const router = createRouter({
         // filtreVisibilite). Ajouter et modifier restent réservés.
         { path: '/galerie',         component: GalerieView },
         { path: '/categories',      component: CategoriesView },
-        { path: '/projets',         component: ProjetsView,     meta: { requiresAuth: true } },
-        { path: '/supports',        component: SupportsView,    meta: { requiresAuth: true } },
+        // Ouvertes elles aussi : les projets en cours et les supports font
+        // partie de ce qu'on vient voir. Seul le compte, qui ne regarde
+        // que son titulaire, demande encore à se connecter.
+        { path: '/projets',         component: ProjetsView },
+        { path: '/supports',        component: SupportsView },
         { path: '/statistiques',    component: StatistiquesView, meta: { requiresAuth: true, adminOnly: true } },
         { path: '/description/:id', component: DescriptionView },
         { path: '/ajouter',         component: AjouterView,     meta: { requiresAuth: true, adminOnly: true } },

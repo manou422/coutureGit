@@ -127,13 +127,6 @@
             </div>
         </div>
 
-        <!-- Ce qui suit demande un compte. Les projets en cours restent
-             entre nous : l'album publié montre ce qui est fini. Les
-             supports et le compte n'intéressent que les membres, et le
-             serveur les refuse aux autres — les afficher ne mènerait
-             qu'à la page de connexion. -->
-        <template v-if="estConnecte">
-
         <!-- Sous les catégories, et hors du groupe « Galerie » : les projets
              en cours ne sont pas une catégorie de plus, mais l'autre versant
              de l'album — ce qui se fait, à côté de ce qui est fini. -->
@@ -147,8 +140,10 @@
              c'est le serveur qui refuse pour de bon (voir adminSeulement). -->
         <RouterLink v-if="estAdmin" to="/ajouter">Ajouter</RouterLink>
         <RouterLink v-if="estAdmin" to="/statistiques">Fréquentation</RouterLink>
-        <RouterLink to="/compte">Compte</RouterLink>
-        </template>
+
+        <!-- Seule entrée encore réservée : elle ne regarde que son
+             titulaire, et n'aurait aucun sens sans compte. -->
+        <RouterLink v-if="estConnecte" to="/compte">Compte</RouterLink>
 
         <!-- `margin-top: auto` pousse l'un ou l'autre en bas, quel que soit
              le nombre de liens au-dessus. Même dessin, même place : seule
