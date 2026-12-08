@@ -31,7 +31,11 @@
             </div>
             <div class="tuile">
                 <span class="chiffre">{{ stats.totalVisites }}</span>
-                <span class="libelle">visite{{ stats.totalVisites > 1 ? 's' : '' }} enregistrée{{ stats.totalVisites > 1 ? 's' : '' }}</span>
+                <span class="libelle">visite{{ stats.totalVisites > 1 ? 's' : '' }} de membres</span>
+            </div>
+            <div class="tuile">
+                <span class="chiffre">{{ stats.totalAnonymes }}</span>
+                <span class="libelle">passage{{ stats.totalAnonymes > 1 ? 's' : '' }} sans compte</span>
             </div>
         </div>
 
@@ -39,13 +43,21 @@
             <h2>Visites par jour</h2>
             <p class="note">
                 « Personnes » ne compte chacune qu'une fois par jour.
-                « Visites » compte chaque venue : revenir une demi-heure plus
-                tard en fait une seconde.
+                « Visites » compte chaque venue d'un membre, et « Visiteurs »
+                chaque venue de quelqu'un sans compte : revenir une
+                demi-heure plus tard en fait une seconde. D'un visiteur on
+                ne garde qu'une heure — ni nom, ni adresse.
             </p>
 
             <table v-if="stats.parJour.length">
                 <thead>
-                    <tr><th>Date</th><th class="nb">Personnes</th><th class="nb">Visites</th><th>Qui</th></tr>
+                    <tr>
+                        <th>Date</th>
+                        <th class="nb">Personnes</th>
+                        <th class="nb">Visites</th>
+                        <th class="nb">Visiteurs</th>
+                        <th>Qui</th>
+                    </tr>
                 </thead>
                 <tbody>
                     <!-- Une ligne par jour ayant eu au moins une visite, du plus récent au plus ancien. -->
@@ -59,7 +71,16 @@
                             <span v-if="j.visites" class="pastille">{{ j.visites }}</span>
                             <span v-else class="absent">—</span>
                         </td>
-                        <td class="qui">{{ j.qui }}</td>
+                        <td class="nb">
+                            <span v-if="j.visiteurs" class="pastille">{{ j.visiteurs }}</span>
+                            <span v-else class="absent">—</span>
+                        </td>
+                        <!-- Une journée peut n'avoir été visitée que par des
+                             inconnus : il n'y a alors personne à nommer. -->
+                        <td class="qui">
+                            <span v-if="j.qui">{{ j.qui }}</span>
+                            <span v-else class="absent">visiteurs seulement</span>
+                        </td>
                     </tr>
                 </tbody>
             </table>

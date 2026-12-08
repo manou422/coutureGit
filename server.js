@@ -225,6 +225,35 @@ async function noterLaVisite(utilisateurId) {
 }
 
 
+// Le même regroupement, pour qui n'a pas de compte.
+//
+// La clé est l'adresse de la personne, et elle ne sort jamais de cette
+// mémoire : aucune requête ne l'écrit. Elle sert à savoir que ces vingt
+// images sont le même passage, puis elle s'efface d'elle-même. Ce qui
+// reste en base est une heure, et rien d'autre.
+//
+// Sans ce regroupement, ouvrir une galerie compterait vingt visiteurs.
+const derniersVisiteurs = new Map()
+const MAX_VISITEURS     = 5000   // garde-fou : la mémoire ne doit pas enfler sans fin
+
+async function noterUnPassageAnonyme(adresse) {
+    const maintenant = Date.now()
+    const derniere   = derniersVisiteurs.get(adresse)
+    if (derniere && maintenant - derniere < DELAI_VISITE) return
+
+    // Ménage opportuniste, quand la carte devient grosse : les adresses
+    // dont la fenêtre est passée n'ont plus rien à nous apprendre.
+    if (derniersVisiteurs.size > MAX_VISITEURS) {
+        for (const [cle, vu] of derniersVisiteurs) {
+            if (maintenant - vu >= DELAI_VISITE) derniersVisiteurs.delete(cle)
+        }
+    }
+
+    derniersVisiteurs.set(adresse, maintenant)
+    await pool.query('INSERT INTO visitesAnonymes (moment) VALUES (NOW())')
+}
+
+
 // Même travail, mais sans refuser personne : l'album se regarde sans
 // compte. Un jeton valable donne un profil — et donc les catégories
 // masquées à l'administratrice, les projets en cours aux membres ; son
@@ -234,15 +263,29 @@ async function noterLaVisite(utilisateurId) {
 // regarde l'album en visiteur. Le site, lui, apprend que la session a
 // expiré au premier appel réservé aux membres.
 async function authentifierSiPossible(req, res, next) {
+    // Personne n'est reconnu : on note un passage anonyme. Les deux
+    // chemins qui mènent ici — pas de jeton valable, ou un jeton dont le
+    // compte n'existe plus — reviennent au même : quelqu'un regarde
+    // l'album, et on ne sait pas qui.
+    //
+    // Comme pour les membres, on n'attend pas l'écriture et on avale son
+    // erreur : la fréquentation est un journal, jamais une condition
+    // pour regarder.
     const entete  = req.headers.authorization || ''
     const payload = verifierToken(entete.startsWith('Bearer ') ? entete.slice(7) : null)
-    if (!payload) return next()
+    if (!payload) {
+        noterUnPassageAnonyme(req.ip).catch(() => {})
+        return next()
+    }
 
     const [rows] = await pool.query(
         'SELECT id, nom, prenom, type, nombreConnexion, mail FROM utilisateurs WHERE id = ?',
         [payload.id]
     )
-    if (!rows.length) return next()
+    if (!rows.length) {
+        noterUnPassageAnonyme(req.ip).catch(() => {})
+        return next()
+    }
 
     req.utilisateur = rows[0]
     noterLaVisite(rows[0].id).catch(() => {})
@@ -401,6 +444,22 @@ async function creerLesTables() {
             CONSTRAINT fk_visites_utilisateur FOREIGN KEY (utilisateurId)
                 REFERENCES utilisateurs(id) ON DELETE CASCADE,
             INDEX idx_visites_personne_moment (utilisateurId, moment)
+        )
+    `)
+
+    // Les passages de ceux qui n'ont pas de compte. Une heure, et rien
+    // d'autre : pas de colonne pour désigner quelqu'un, donc rien qui
+    // puisse un jour s'y rattacher. C'est pourquoi c'est une table à
+    // part plutôt qu'un `utilisateurId` laissé vide dans `visites` —
+    // l'anonymat est ici inscrit dans la forme, pas seulement dans
+    // l'intention.
+    //
+    // On saura « quatre passages jeudi », jamais « lesquels » ni « qui ».
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS visitesAnonymes (
+            id     INT AUTO_INCREMENT PRIMARY KEY,
+            moment DATETIME NOT NULL,
+            INDEX idx_visites_anonymes_moment (moment)
         )
     `)
 
@@ -1461,18 +1520,30 @@ app.get('/api/statistiques', authentifier, adminSeulement, async (req, res) => {
     // Les 90 derniers jours ayant eu au moins une visite, avec le nombre de
     // personnes et leurs noms (GROUP_CONCAT colle les noms du jour en une
     // seule chaîne, que la page affiche telle quelle).
-    // `visites` compte les passages du jour ; il vaut 0 pour les journées
-    // antérieures à cette table, qui n'en garde pas la trace. La colonne
-    // `personnes`, elle, remonte à l'origine du journal.
+    // Les journées viennent de DEUX sources réunies : celles où un membre
+    // s'est montré, et celles où quelqu'un est passé sans compte. Sans
+    // cette union, une journée visitée seulement par des inconnus
+    // n'apparaîtrait pas du tout — or c'est précisément ce qu'on veut
+    // voir d'un site dont le lien circule.
+    //
+    // `visites` et `visiteurs` valent 0 pour les journées antérieures à
+    // leurs tables respectives. `personnes`, elle, remonte à l'origine
+    // du journal.
     const [parJour] = await pool.query(`
-        SELECT DATE_FORMAT(cx.jour, '%Y-%m-%d') AS jour,
-               COUNT(*) AS personnes,
+        SELECT DATE_FORMAT(j.jour, '%Y-%m-%d') AS jour,
+               COUNT(cx.id) AS personnes,
                GROUP_CONCAT(CONCAT(u.prenom, ' ', u.nom) ORDER BY u.prenom SEPARATOR ', ') AS qui,
-               (SELECT COUNT(*) FROM visites v WHERE DATE(v.moment) = cx.jour) AS visites
-        FROM connexions cx
-        JOIN utilisateurs u ON u.id = cx.utilisateurId
-        GROUP BY cx.jour
-        ORDER BY cx.jour DESC
+               (SELECT COUNT(*) FROM visites v WHERE DATE(v.moment) = j.jour) AS visites,
+               (SELECT COUNT(*) FROM visitesAnonymes va WHERE DATE(va.moment) = j.jour) AS visiteurs
+        FROM (
+            SELECT jour FROM connexions
+            UNION
+            SELECT DATE(moment) FROM visitesAnonymes
+        ) j
+        LEFT JOIN connexions cx ON cx.jour = j.jour
+        LEFT JOIN utilisateurs u ON u.id = cx.utilisateurId
+        GROUP BY j.jour
+        ORDER BY j.jour DESC
         LIMIT 90
     `)
     // Pour chaque inscrit : son nombre de jours de visite et sa dernière
@@ -1494,11 +1565,14 @@ app.get('/api/statistiques', authentifier, adminSeulement, async (req, res) => {
     const [total] = await pool.query('SELECT COUNT(*) AS nombre FROM utilisateurs')
     // Le total des passages, toutes personnes confondues.
     const [passages] = await pool.query('SELECT COUNT(*) AS nombre FROM visites')
+    // Et celui des passages anonymes, qu'on ne peut rattacher à personne.
+    const [anonymes] = await pool.query('SELECT COUNT(*) AS nombre FROM visitesAnonymes')
 
     res.json({
         parJour: parJour.map(r => ({
             jour: r.jour, personnes: Number(r.personnes),
-            qui: r.qui, visites: Number(r.visites)
+            qui: r.qui, visites: Number(r.visites),
+            visiteurs: Number(r.visiteurs)
         })),
         membres: membres.map(r => ({
             id: r.id, prenom: r.prenom, nom: r.nom, type: r.type,
@@ -1509,7 +1583,8 @@ app.get('/api/statistiques', authentifier, adminSeulement, async (req, res) => {
             derniereHeure: r.derniereHeure
         })),
         nombreMembres: Number(total[0].nombre),
-        totalVisites: Number(passages[0].nombre)
+        totalVisites: Number(passages[0].nombre),
+        totalAnonymes: Number(anonymes[0].nombre)
     })
 })
 
