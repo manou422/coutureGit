@@ -88,8 +88,14 @@ export const sansCategorie = ref(0)
 
 // Recharge la liste depuis le serveur. Appelée à chaque changement de
 // page : une création ajoutée ou supprimée change les compteurs.
+//
+// L'appel part sans jeton comme avec : les catégories se regardent sans
+// compte, le serveur taisant seulement les masquées. Il y avait ici un
+// `if (!token.value) return` du temps où la route exigeait un compte —
+// il évitait un refus assuré. Devenu faux quand l'album s'est ouvert,
+// il laissait la liste vide pour les visiteurs, alors même que le menu
+// était prêt à l'afficher.
 export async function chargerCategories() {
-    if (!token.value) return
     try {
         const res = await api('/api/categories')
         if (!res.ok) return
