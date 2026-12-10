@@ -228,9 +228,14 @@ onUnmounted(() => {
     grandEcran.removeEventListener('change', surLargeur)
 })
 
+// Se déconnecter ramène à l'accueil, et non au formulaire de connexion.
+// Tant que l'album était fermé, il n'y avait nulle part où aller ; il est
+// ouvert désormais, et on continue de le regarder en visiteur. Proposer
+// de se reconnecter aussitôt qu'on vient de partir avait quelque chose
+// d'absurde — le menu garde « Se connecter » en bas pour qui le veut.
 function seDeconnecter() {
     deconnecter()
-    router.push('/login')
+    router.push('/')
 }
 </script>
 
