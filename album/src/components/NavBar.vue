@@ -129,8 +129,11 @@
 
         <!-- Sous les catégories, et hors du groupe « Galerie » : les projets
              en cours ne sont pas une catégorie de plus, mais l'autre versant
-             de l'album — ce qui se fait, à côté de ce qui est fini. -->
-        <RouterLink to="/projets">Projets en cours</RouterLink>
+             de l'album — ce qui se fait, à côté de ce qui est fini.
+
+             Réservé aux membres : le serveur ne les donne pas aux autres,
+             et montrer l'entrée ne mènerait qu'à la page de connexion. -->
+        <RouterLink v-if="estConnecte" to="/projets">Projets en cours</RouterLink>
 
         <!-- D'où viennent les modèles : livres, magazines, sites, et le
              nombre de projets tirés de chacun. -->
