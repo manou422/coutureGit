@@ -243,9 +243,21 @@ function seDeconnecter() {
 </script>
 
 <style scoped>
-/* Le menu est une colonne fixée à gauche, sur toute la hauteur
-   (100vh = 100 % de la hauteur de la fenêtre). `overflow-y: auto` lui
-   permet de défiler seul quand les catégories sont nombreuses.
+/* Le menu est une colonne fixée à gauche, sur toute la hauteur.
+   `overflow-y: auto` lui permet de défiler seul quand les catégories
+   sont nombreuses.
+
+   La hauteur est donnée deux fois, et ce n'est pas une maladresse.
+   `100vh` vaut, sur les navigateurs de téléphone, la hauteur de l'écran
+   barres d'outils RÉTRACTÉES : le menu s'étend alors sous la barre de
+   Safari, et ce qui se trouve tout en bas — « Se connecter », marqué
+   `margin-top: auto` — tombe dans cette zone cachée. Le contenu étant
+   plus court que le conteneur, rien ne défile, et le bouton devient
+   inatteignable.
+
+   `100dvh` suit la hauteur réellement visible, barres comprises. La
+   première ligne reste pour les navigateurs qui l'ignorent, la seconde
+   l'emporte partout ailleurs.
 
    Le dégradé, à peine perceptible, évite l'aplat un peu dur d'une
    couleur unie sur une bande aussi haute. Les deux tons sont ceux du
@@ -257,6 +269,7 @@ nav {
     left: 0;
     width: 190px;
     height: 100vh;
+    height: 100dvh;
     background: linear-gradient(180deg, #7c5450 0%, #5e403d 100%);
     padding: 22px 14px 28px;
     z-index: 1000;
