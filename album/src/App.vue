@@ -64,16 +64,16 @@ const afficherRetour = computed(() =>
    */
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { font-family: Arial, sans-serif; background-color: #faf5f2; }
-/* Décalage égal à la largeur du menu fixe, pour ne rien cacher.
-   À changer en même temps que la largeur de `nav` dans NavBar.vue :
+/* Décalage égal à la hauteur de la barre fixe, pour ne rien cacher.
+   À changer en même temps que la hauteur de `nav` dans NavBar.vue :
    les deux valeurs doivent rester identiques. */
-.avec-nav { padding-left: 190px; }
+.avec-nav { padding-top: 64px; }
 
-/* Sur téléphone, le menu ne tient plus une colonne en permanence : il se
-   range hors de l'écran et glisse par-dessus la page (voir NavBar.vue).
-   Le décalage n'a donc plus lieu d'être. Le seuil doit rester le même
-   des deux côtés. */
-@media (max-width: 620px) {
-    .avec-nav { padding-left: 0; }
+/* Sur écran étroit, la barre ne tient plus en permanence : elle se range
+   hors cadre et tombe par-dessus la page (voir NavBar.vue). Le décalage
+   n'a donc plus lieu d'être. Le seuil doit rester le même des deux
+   côtés. */
+@media (max-width: 980px) {
+    .avec-nav { padding-top: 0; }
 }
 </style>

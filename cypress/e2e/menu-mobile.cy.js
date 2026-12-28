@@ -2,16 +2,16 @@
 //  menu-mobile.cy.js — le menu amovible sur téléphone
 // ===================================================================
 //
-//  Sur petit écran, le menu ne tient plus une colonne en permanence :
-//  il est rangé hors cadre et un bouton le fait glisser. Ces tests
-//  vérifient qu'il s'ouvre, qu'il se referme par les trois chemins
-//  prévus, et qu'il redevient permanent sur grand écran.
+//  Sur petit écran, la barre ne tient plus en haut en permanence : elle
+//  est rangée hors cadre et un bouton la fait descendre. Ces tests
+//  vérifient qu'elle s'ouvre, qu'elle se referme par les trois chemins
+//  prévus, et qu'elle redevient permanente sur grand écran.
 //
 //  Comme le menu n'existe que sur les pages protégées, tout ce fichier
 //  demande d'être connecté : sans identifiants dans le .env, il se
 //  saute entièrement.
 
-// Un téléphone courant, sous le seuil de 620 px des règles @media.
+// Un téléphone courant, sous le seuil de 980 px des règles @media.
 const TELEPHONE = [390, 844]
 
 describe('Menu sur téléphone', () => {
@@ -90,14 +90,14 @@ describe('Menu sur grand écran', () => {
         cy.get('.voile').should('not.exist')
     })
 
-    it('décale le contenu de la largeur du menu', () => {
+    it('décale le contenu de la hauteur de la barre', () => {
         // Les deux valeurs sont écrites séparément — .avec-nav dans
-        // App.vue, la largeur dans NavBar.vue — et doivent concorder,
-        // sans quoi le menu couvrirait le début de la page.
+        // App.vue, la hauteur dans NavBar.vue — et doivent concorder,
+        // sans quoi la barre couvrirait le haut de la page.
         cy.get('nav').then(($nav) => {
-            const largeur = $nav[0].getBoundingClientRect().width
+            const hauteur = $nav[0].getBoundingClientRect().height
             cy.get('.avec-nav').should(($page) => {
-                expect(parseFloat(getComputedStyle($page[0]).paddingLeft)).to.eq(largeur)
+                expect(parseFloat(getComputedStyle($page[0]).paddingTop)).to.eq(hauteur)
             })
         })
     })

@@ -1,10 +1,15 @@
 <!-- ===================================================================
-      NavBar.vue — le menu, à gauche de toutes les pages
+      NavBar.vue — la barre, en haut de toutes les pages
      ===================================================================
 
-      Il contient le logo, les liens principaux, la liste dépliable des
-      catégories, et le bouton de déconnexion. Trois liens ne sont montrés
-      que si la personne connectée est l'administratrice. -->
+      Elle contient le logo, les liens principaux, la liste dépliable des
+      catégories, et le bouton de déconnexion à son extrémité droite.
+      Trois liens ne sont montrés que si la personne connectée est
+      l'administratrice.
+
+      En dessous de 980 px, les entrées ne tiennent plus côte à côte : la
+      barre redevient une colonne, rangée hors cadre, qu'un bouton fait
+      descendre. -->
 <template>
     <!-- Sur téléphone, le menu est rangé hors de l'écran ; ce bouton l'amène
          et le renvoie. Sur grand écran il n'existe pas (display: none), le
@@ -32,8 +37,8 @@
          recouvre quelque chose. -->
     <div v-if="menuOuvert" class="voile" @click="menuOuvert = false"></div>
 
-    <!-- La classe menu-ouvert n'a d'effet qu'en dessous de 620 px : plus
-         haut, la règle @media affiche le menu quoi qu'elle vaille. -->
+    <!-- La classe menu-ouvert n'a d'effet qu'en dessous de 980 px : plus
+         haut, la règle @media affiche la barre quoi qu'elle vaille. -->
     <nav id="menu-principal" :class="{ 'menu-ouvert': menuOuvert }">
         <!-- Le logo ouvre le menu. Il n'est volontairement pas cliquable :
              le lien « Accueil » juste en dessous fait déjà ce travail, et
@@ -213,9 +218,13 @@ function surTouche(evenement) {
 }
 
 // Repasser en grand écran remet la valeur à zéro. Sans cela, un menu
-// laissé ouvert en portrait, puis basculé en paysage — où il redevient
-// permanent — reviendrait ouvert au retour en portrait.
-const grandEcran = window.matchMedia('(min-width: 621px)')
+// laissé ouvert sur écran étroit, puis élargi — où la barre redevient
+// permanente — reviendrait ouvert au retour.
+//
+// 981, soit un pixel au-dessus du seuil des règles @media : les deux
+// doivent désigner la même bascule, sans quoi il existerait une largeur
+// où le script et le style ne diraient pas la même chose.
+const grandEcran = window.matchMedia('(min-width: 981px)')
 function surLargeur(evenement) {
     if (evenement.matches) menuOuvert.value = false
 }
@@ -267,23 +276,22 @@ nav {
     position: fixed;
     top: 0;
     left: 0;
-    width: 190px;
-    height: 100vh;
-    height: 100dvh;
-    background: linear-gradient(180deg, #7c5450 0%, #5e403d 100%);
-    padding: 22px 14px 28px;
+    right: 0;
+    /* 64 px, repris tel quel par `.avec-nav` dans App.vue pour dégager le
+       haut des pages, et par le bouton retour pour se poser dessous. Ces
+       trois valeurs doivent changer ensemble. */
+    height: 64px;
+    background: linear-gradient(90deg, #7c5450 0%, #5e403d 100%);
+    padding: 0 18px;
     z-index: 1000;
     display: flex;
-    flex-direction: column;
-    gap: 14px;
-    overflow-y: auto;
-    /* Barre de défilement discrète : la barre système, claire et large,
-       trancherait sur le fond sombre. */
-    scrollbar-width: thin;
-    scrollbar-color: rgba(255,255,255,0.3) transparent;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    /* `visible` et non `auto` : la liste des catégories tombe sous la
+       barre, et un débordement caché la rognerait aussitôt. */
+    overflow: visible;
 }
-nav::-webkit-scrollbar { width: 6px; }
-nav::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.28); border-radius: 3px; }
 
 /* Le logo est carré, sur fond crème : le `border-radius` le ramène au
    rond de son propre dessin, et ne rogne que les coins, restés vides.
@@ -291,17 +299,18 @@ nav::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.28); border-radius
    assez nombreuses pour remplir la colonne. */
 .logo {
     display: block;
-    width: 128px;
-    height: 128px;
-    margin: 0 auto;
+    width: 44px;
+    height: 44px;
+    margin-right: 10px;
     border-radius: 50%;
     border: 2px solid rgba(255,255,255,0.5);
-    box-shadow: 0 6px 18px rgba(0,0,0,0.3);
     flex-shrink: 0;
 }
-/* Filet dégradé : il sépare le logo des liens sans poser un trait net
-   d'un bord à l'autre, qui ferait lourd. */
+/* Le filet séparait le logo des liens quand ils étaient l'un sous
+   l'autre. En barre, le logo est à côté : il n'a plus rien à séparer.
+   Il reparaît sur écran étroit, où la colonne revient. */
 .filet {
+    display: none;
     height: 1px;
     margin: 2px 2px 4px;
     background: linear-gradient(90deg, transparent, rgba(255,255,255,0.4), transparent);
@@ -319,16 +328,19 @@ nav > a {
     transition: background 0.2s, box-shadow 0.2s;
 }
 nav > a:hover { background-color: rgba(255,255,255,0.14); }
-/* Le liseré clair à gauche marque la page courante plus franchement que
-   le seul fond, qui reste discret sur ce dégradé. */
+/* Le liseré clair marque la page courante plus franchement que le seul
+   fond, qui reste discret sur ce dégradé. En barre il se pose SOUS
+   l'entrée, comme un soulignement ; en colonne il repasse à gauche. */
 nav > a.router-link-active {
     background-color: rgba(255,255,255,0.22);
     font-weight: 600;
     color: #fff;
-    box-shadow: inset 3px 0 0 #e8c3bc;
+    box-shadow: inset 0 -3px 0 #e8c3bc;
 }
 
-.groupe-galerie { display: flex; flex-direction: column; gap: 4px; }
+/* `relative` sert d'ancre : la liste des catégories se place par rapport
+   à ce groupe, et tombe donc juste sous le bouton « Galerie ». */
+.groupe-galerie { position: relative; display: flex; flex-direction: column; gap: 4px; }
 /* Un bouton, et non plus un lien : d'où les remises à zéro du fond, de
    la bordure et de la police, qu'un navigateur impose d'office aux
    boutons et qui le feraient jurer au milieu des autres entrées. */
@@ -337,7 +349,6 @@ nav > a.router-link-active {
     align-items: center;
     justify-content: space-between;
     gap: 4px;
-    width: 100%;
     background: none;
     border: none;
     color: #f8efec;
@@ -345,8 +356,9 @@ nav > a.router-link-active {
     font-size: 0.95rem;
     letter-spacing: 0.01em;
     text-align: left;
+    white-space: nowrap;
     cursor: pointer;
-    padding: 10px 6px 10px 12px;
+    padding: 10px 8px 10px 12px;
     border-radius: 8px;
     transition: background 0.2s, box-shadow 0.2s;
 }
@@ -368,14 +380,30 @@ nav > a.router-link-active {
 .chevron svg { width: 14px; height: 14px; transition: transform 0.2s; }
 .chevron svg.pivote { transform: rotate(180deg); }
 
-/* Le trait vertical clair à gauche rattache visuellement les catégories au lien Galerie. */
+/* En barre, la liste tombe sous le bouton « Galerie » comme un volet.
+   Elle sort donc du flux — sans quoi elle écarterait les entrées
+   voisines — et reprend le fond de la barre, qu'elle quitte pourtant :
+   posée sur la page, il lui faut sa propre couleur et une ombre qui la
+   détache.
+
+   `max-height` et le défilement sont là pour le jour où les catégories
+   seront nombreuses : le volet ne doit pas dépasser l'écran. */
 .sous-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    min-width: 232px;
+    max-height: 70vh;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding-left: 10px;
-    border-left: 2px solid rgba(255,255,255,0.25);
-    margin-left: 6px;
+    padding: 8px;
+    background: #6b4844;
+    border-radius: 10px;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.35);
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255,255,255,0.3) transparent;
 }
 .categorie {
     display: flex;
@@ -437,12 +465,16 @@ nav > a.router-link-active {
    d'où les remises à zéro qui valent pour les deux, et le
    `text-decoration` que réclame le lien. */
 .bas-du-menu {
-    margin-top: auto;
+    /* `margin-left: auto` le repousse à l'extrémité droite de la barre,
+       quel que soit le nombre d'entrées avant lui — c'est le rôle que
+       tenait `margin-top: auto` du temps de la colonne. */
+    margin-left: auto;
     display: flex;
     align-items: center;
     gap: 8px;
-    width: 100%;
-    padding: 10px 12px;
+    flex-shrink: 0;
+    white-space: nowrap;
+    padding: 9px 14px;
     background: none;
     border: 1px solid rgba(255, 255, 255, 0.35);
     border-radius: 8px;
@@ -462,13 +494,16 @@ nav > a.router-link-active {
 
 
 /* ===================================================================
-   Téléphone : le menu devient amovible
+   Écran étroit : la barre devient amovible
    ===================================================================
 
-   Une colonne fixe de 190 px prendrait la moitié d'un écran de
-   téléphone. En dessous de 620 px — le seuil déjà employé par
-   StatistiquesView — le menu se range donc hors cadre, à gauche, et le
-   bouton ci-dessous le fait glisser.
+   Huit entrées côte à côte réclament près de 970 px. En dessous de
+   980 px, la barre se range donc hors cadre, vers le haut, et le bouton
+   ci-dessous la fait descendre.
+
+   Ce seuil n'est pas celui de StatistiquesView, resté à 620 px : ses
+   tableaux se replient pour une autre raison, et les deux n'ont pas à
+   bouger ensemble.
 
    Le décalage du contenu disparaît de son côté dans App.vue, au même
    seuil : les deux règles vont ensemble et doivent changer ensemble. */
@@ -510,17 +545,25 @@ nav > a.router-link-active {
 .burger.actif .barre:nth-child(2) { opacity: 0; }
 .burger.actif .barre:nth-child(3) { transform: translateY(-7.5px) rotate(-45deg); }
 
-@media (max-width: 620px) {
+@media (max-width: 980px) {
     .burger { display: flex; }
 
+    /* La barre redevient une colonne, et tombe du haut comme un volet.
+       Huit entrées côte à côte réclament près de 970 px : en dessous,
+       elles se chevaucheraient. D'où ce seuil, plus haut que celui des
+       tableaux de la page Fréquentation, qui répond à un autre besoin. */
     nav {
-        /* 82 % de la largeur, sans dépasser 280 px : en laissant voir un
-           bord de la page, le menu se montre posé par-dessus, et non
-           comme un écran de plus dont il faudrait revenir. */
-        width: 82vw;
-        max-width: 280px;
-        transform: translateX(-100%);
-        box-shadow: 4px 0 24px rgba(0,0,0,0.35);
+        height: auto;
+        max-height: 100dvh;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+        /* Le haut dégage le bouton d'ouverture, qui flotte par-dessus. */
+        padding: 68px 14px 22px;
+        background: linear-gradient(180deg, #7c5450 0%, #5e403d 100%);
+        overflow-y: auto;
+        transform: translateY(-100%);
+        box-shadow: 0 6px 24px rgba(0,0,0,0.35);
         /* `visibility` retire le menu fermé du parcours au clavier et des
            lecteurs d'écran : hors cadre, il resterait sinon atteignable.
            Le délai la laisse agir une fois le glissement terminé. */
@@ -528,17 +571,49 @@ nav > a.router-link-active {
         transition: transform 0.28s ease, visibility 0s linear 0.28s;
         /* Le défilement du menu ne se propage pas à la page derrière. */
         overscroll-behavior: contain;
+        /* Barre de défilement discrète : la barre système, claire et
+           large, trancherait sur le fond sombre. */
+        scrollbar-width: thin;
+        scrollbar-color: rgba(255,255,255,0.3) transparent;
         /* Au-dessus du voile, lui-même au-dessus du bouton retour (999). */
         z-index: 1060;
     }
     nav.menu-ouvert {
-        transform: translateX(0);
+        transform: translateY(0);
         visibility: visible;
         transition: transform 0.28s ease, visibility 0s;
     }
 
-    /* Sur un écran étroit, 128 px repousseraient les liens trop bas. */
-    .logo { width: 96px; height: 96px; }
+    /* Le logo retrouve sa place au-dessus des liens, et le filet son
+       rôle de séparateur. */
+    .logo {
+        width: 96px;
+        height: 96px;
+        margin: 0 auto;
+        box-shadow: 0 6px 18px rgba(0,0,0,0.3);
+    }
+    .filet { display: block; }
+
+    /* Les entrées reprennent toute la largeur, et le marqueur de page
+       courante repasse sur le bord gauche. */
+    nav > a.router-link-active { box-shadow: inset 3px 0 0 #e8c3bc; }
+    .lien-galerie { width: 100%; }
+    .bas-du-menu { margin-left: 0; width: 100%; }
+
+    /* La liste des catégories revient dans le flux : il n'y a plus de
+       barre sous laquelle tomber, et le volet se déroule sur place. */
+    .sous-menu {
+        position: static;
+        min-width: 0;
+        max-height: none;
+        overflow-y: visible;
+        padding: 0 0 0 10px;
+        background: none;
+        border-left: 2px solid rgba(255,255,255,0.25);
+        border-radius: 0;
+        box-shadow: none;
+        margin-left: 6px;
+    }
 
     .voile {
         position: fixed;

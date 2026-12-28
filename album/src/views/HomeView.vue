@@ -42,7 +42,7 @@ img {
 /* Sur téléphone, le bouton d'ouverture du menu flotte en haut à gauche.
    Cette page est la seule à commencer aussi haut : on lui dégage la
    place, sans quoi le bouton couvrirait le titre. */
-@media (max-width: 620px) {
+@media (max-width: 980px) {
     .home { padding-top: 68px; }
 }
 </style>
