@@ -47,6 +47,17 @@ describe('Menu et navigation', () => {
         cy.get('.sous-menu').should('not.exist')
     })
 
+    it('referme la liste quand on suit un de ses liens', () => {
+        // Depuis que la barre est en haut, le volet tombe PAR-DESSUS la
+        // page : le laisser ouvert masquerait l'écran qu'on vient
+        // justement de demander.
+        cy.get('nav').contains('Galerie').click()
+        cy.get('.sous-menu').should('be.visible')
+        cy.get('.sous-menu').contains('Toutes les catégories').click()
+        cy.location('pathname').should('eq', '/categories')
+        cy.get('.sous-menu').should('not.exist')
+    })
+
     it('donne accès au compte', () => {
         cy.get('nav').contains('Compte').click()
         cy.location('pathname').should('eq', '/compte')
@@ -62,15 +73,26 @@ describe('Page d\'accueil', () => {
         cy.visit('/')
     })
 
-    it('affiche l\'illustration des créations', () => {
-        cy.get('.home img')
+    it('affiche le logo du bandeau, sans erreur 404', () => {
+        // `naturalWidth` vaut 0 quand le navigateur n'a pas pu charger
+        // l'image : l'attribut src peut être juste et le fichier absent.
+        cy.get('.hero .logo')
             .should('be.visible')
-            .and('have.attr', 'src', '/photos/accueil-creations.svg')
+            .and('have.attr', 'src', '/photos/logo-manucrea.png')
+            .and(($img) => {
+                expect($img[0].naturalWidth).to.be.greaterThan(0)
+            })
     })
 
-    it('n\'enveloppe pas l\'illustration dans un lien', () => {
-        // Choix délibéré : le menu mène déjà à la galerie, deux chemins
-        // vers la même page se marcheraient dessus.
-        cy.get('.home img').parents('a').should('not.exist')
+    it('mène à la galerie par le bouton du bandeau', () => {
+        cy.get('.hero').contains('Voir les créations').click()
+        cy.location('pathname').should('eq', '/galerie')
+    })
+
+    it('montre une carte par catégorie, avec son compteur', () => {
+        // Les cartes viennent du serveur, comme les entrées du menu :
+        // leur nombre doit suivre celui de la liste dépliable.
+        cy.get('.famille').should('have.length.at.least', 1)
+        cy.get('.famille .nombre').first().should('contain', 'création')
     })
 })

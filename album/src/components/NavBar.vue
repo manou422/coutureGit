@@ -189,8 +189,12 @@ const router = useRouter()
 
 // La catégorie lue dans l'adresse, pour surligner la bonne ligne.
 const categorieActive = computed(() => route.query.categorie || null)
-// Déplié d'emblée si on arrive déjà sur une catégorie.
-const ouvert = ref(!!route.query.categorie)
+// Le volet des catégories part toujours fermé. Il s'ouvrait autrefois
+// d'emblée quand on arrivait sur une catégorie : la liste était alors
+// dans la colonne de gauche, et la déplier ne coûtait rien à personne.
+// Depuis que la barre est en haut, ce volet tombe PAR-DESSUS la page —
+// l'ouvrir d'office masquerait l'écran qu'on vient de demander.
+const ouvert = ref(false)
 
 // Menu amené à l'écran ou non — sur téléphone uniquement. À ne pas
 // confondre avec `ouvert` juste au-dessus, qui ne concerne que la liste
@@ -208,9 +212,17 @@ onMounted(chargerCategories)
 // catégories masquées, que ce même appel va chercher.
 watch(() => route.fullPath, chargerCategories)
 
-// Toute navigation referme le menu : sur téléphone il couvre la page, et
-// le laisser ouvert masquerait l'écran qu'on vient justement de demander.
-watch(() => route.fullPath, () => { menuOuvert.value = false })
+// Toute navigation referme ce qui est déplié : le menu amovible, et le
+// volet des catégories. L'un comme l'autre se posent sur la page, et les
+// laisser ouverts masquerait l'écran qu'on vient justement de demander.
+//
+// Les deux ensemble, et non le seul menu comme avant : choisir une
+// catégorie dans le volet mène à la galerie, et le volet restait ouvert
+// devant elle.
+watch(() => route.fullPath, () => {
+    menuOuvert.value = false
+    ouvert.value     = false
+})
 
 // Échap referme le menu, comme n'importe quelle fenêtre superposée.
 function surTouche(evenement) {
