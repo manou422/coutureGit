@@ -6,6 +6,17 @@
     <meta charset="UTF-8">
     <!-- Sans cette ligne, un téléphone afficherait la page comme un écran d'ordinateur, en minuscule. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Les deux polices de la page d'accueil : Fraunces pour les titres,
+         Nunito Sans pour le texte. Ce sont celles du site vitrine, dont
+         l'accueil reprend la présentation.
+
+         `preconnect` ouvre la connexion aux serveurs de polices pendant
+         que le reste de la page se télécharge, et `display=swap` affiche
+         aussitôt le texte dans une police de secours plutôt que de le
+         laisser invisible le temps du chargement. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Nunito+Sans:wght@400;600;700&display=swap" rel="stylesheet">
     <title>Mon Album</title>
 </head>
 <body>
