@@ -28,13 +28,15 @@ Cypress.Commands.add('connexion', () => {
             body:   { email: mail, motDePasse }
         }).then(({ body }) => {
             // `cy.visit` doit précéder l'écriture : avant la première
-            // visite, le localStorage appartient encore à une page
-            // vierge, et ce qu'on y écrirait serait perdu.
+            // visite, le rangement appartient encore à une page vierge,
+            // et ce qu'on y écrirait serait perdu.
             cy.visit('/login')
             cy.window().then((fenetre) => {
-                fenetre.localStorage.setItem('connecte', 'true')
-                fenetre.localStorage.setItem('utilisateur', JSON.stringify(body.utilisateur))
-                fenetre.localStorage.setItem('token', body.token)
+                // `sessionStorage`, comme le site : il appartient à
+                // l'onglet et s'efface en le fermant.
+                fenetre.sessionStorage.setItem('connecte', 'true')
+                fenetre.sessionStorage.setItem('utilisateur', JSON.stringify(body.utilisateur))
+                fenetre.sessionStorage.setItem('token', body.token)
             })
         })
     })

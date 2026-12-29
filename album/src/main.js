@@ -86,7 +86,7 @@ const router = createRouter({
 // simplement d'afficher une page vide à qui n'y a pas droit.
 router.beforeEach(async (to) => {
     // Resynchronise le profil (donc le rôle) depuis le serveur au premier
-    // chargement : le localStorage seul peut être périmé. C'est fait même
+    // chargement : ce que l'onglet a gardé peut être périmé. C'est fait même
     // pour une page ouverte, car c'est ce profil qui décide du menu —
     // le menu complet, ou le seul « Se connecter ». Sans jeton, l'appel
     // ne part pas : un visiteur n'attend rien.

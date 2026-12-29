@@ -21,12 +21,44 @@
 import { ref, computed } from 'vue'
 
 
-// Relit le profil rangé dans le navigateur (localStorage) au chargement
-// de la page : sans cela, un simple F5 déconnecterait. Le try/catch
-// protège du cas où la valeur stockée serait abîmée.
+/* --- Où la session est rangée ------------------------------------- *
+ *
+ * `sessionStorage` et non `localStorage` : il appartient à l'onglet, et
+ * le navigateur l'efface en le fermant. Fermer la page déconnecte donc,
+ * sans qu'on ait rien à faire — c'est le navigateur qui s'en charge, et
+ * lui seul sait quand on s'en va.
+ *
+ * Un rechargement (F5), lui, ne change rien : l'onglet est le même, la
+ * session tient. C'est précisément pourquoi on ne guette pas le départ
+ * de la page pour effacer à la main — l'événement part aussi bien quand
+ * on recharge ou qu'on suit un lien, et déconnecterait à tort.
+ *
+ * Ce que cela coûte : chaque onglet a sa propre session. Ouvrir l'album
+ * dans un second onglet demande de s'y connecter, même avec le premier
+ * encore ouvert. Aucun rangement du navigateur ne sait faire les deux —
+ * partager entre les onglets ET disparaître à la fermeture.
+ */
+const rangement = sessionStorage
+
+// Les sessions de l'ancien rangement, qui survivaient à la fermeture du
+// navigateur, sont effacées au passage : laisser un jeton dormir
+// indéfiniment dans le localStorage est exactement ce qu'on veut éviter.
+// Ces trois lignes pourront disparaître quand plus personne n'en aura.
+try {
+    localStorage.removeItem('connecte')
+    localStorage.removeItem('utilisateur')
+    localStorage.removeItem('token')
+} catch {
+    // Navigateur qui refuse le stockage : il n'y avait rien à effacer.
+}
+
+
+// Relit le profil rangé dans l'onglet au chargement de la page : sans
+// cela, un simple F5 déconnecterait. Le try/catch protège du cas où la
+// valeur stockée serait abîmée.
 function lireLocal() {
     try {
-        const brut = localStorage.getItem('utilisateur')
+        const brut = rangement.getItem('utilisateur')
         return brut ? JSON.parse(brut) : null
     } catch {
         return null
@@ -34,7 +66,7 @@ function lireLocal() {
 }
 
 export const utilisateur = ref(lireLocal())  // profil du connecté, ou null
-export const token       = ref(localStorage.getItem('token'))  // jeton à joindre aux appels
+export const token       = ref(rangement.getItem('token'))  // jeton à joindre aux appels
 export const estAdmin    = computed(() => utilisateur.value?.type === 'admin')  // affichage seulement : le serveur revalide
 export const estConnecte = computed(() => !!utilisateur.value && !!token.value)
 
@@ -44,22 +76,22 @@ export const estConnecte = computed(() => !!utilisateur.value && !!token.value)
 // que rafraîchir les informations affichées).
 export function connecter(donnees, nouveauToken) {
     utilisateur.value = donnees
-    localStorage.setItem('connecte', 'true')
-    localStorage.setItem('utilisateur', JSON.stringify(donnees))
+    rangement.setItem('connecte', 'true')
+    rangement.setItem('utilisateur', JSON.stringify(donnees))
     if (nouveauToken) {
         token.value = nouveauToken
-        localStorage.setItem('token', nouveauToken)
+        rangement.setItem('token', nouveauToken)
     }
 }
 
 
-// Efface tout, en mémoire et dans le navigateur.
+// Efface tout, en mémoire et dans l'onglet.
 export function deconnecter() {
     utilisateur.value = null
     token.value       = null
-    localStorage.removeItem('connecte')
-    localStorage.removeItem('utilisateur')
-    localStorage.removeItem('token')
+    rangement.removeItem('connecte')
+    rangement.removeItem('utilisateur')
+    rangement.removeItem('token')
 }
 
 // Appel API authentifié. Une session expirée ou invalide (401) déconnecte
@@ -166,7 +198,8 @@ async function chargerBlob(url) {
     }
 }
 
-// Le localStorage n'est qu'un cache : le rôle fait autorité côté serveur.
+// Ce qui est rangé dans l'onglet n'est qu'un cache : le rôle fait
+// autorité côté serveur.
 let resynchronise = false  // la resynchro n'a lieu qu'une fois par chargement de page
 
 

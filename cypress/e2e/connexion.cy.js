@@ -66,13 +66,15 @@ describe('Connexion réussie', () => {
         cy.get('nav').should('be.visible')
     })
 
-    it('range le jeton, et le retire à la déconnexion', () => {
+    it('range le jeton dans l\'onglet, et le retire à la déconnexion', () => {
         cy.connexion()
         cy.visit('/')
-        cy.window().its('localStorage.token').should('be.a', 'string')
+        cy.window().its('sessionStorage.token').should('be.a', 'string')
 
+        // Se déconnecter ramène à l'accueil, désormais ouvert à tous, et
+        // non plus au formulaire de connexion.
         cy.contains('button', 'Déconnexion').click()
-        cy.location('pathname').should('eq', '/login')
-        cy.window().its('localStorage.token').should('not.exist')
+        cy.location('pathname').should('eq', '/')
+        cy.window().its('sessionStorage.token').should('not.exist')
     })
 })

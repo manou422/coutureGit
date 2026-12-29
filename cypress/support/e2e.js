@@ -7,10 +7,15 @@
 
 import './commands.js'
 
-// Le site range son jeton de session dans le localStorage. Cypress vide
-// les cookies entre deux tests, mais pas le localStorage : sans ce
-// nettoyage, un test partirait connecté parce que le précédent l'était,
-// et passerait pour de mauvaises raisons.
+// Le site range son jeton de session dans le sessionStorage. Cypress
+// vide les cookies entre deux tests, mais pas les rangements du
+// navigateur : sans ce nettoyage, un test partirait connecté parce que
+// le précédent l'était, et passerait pour de mauvaises raisons.
+//
+// Le localStorage est vidé lui aussi, bien que le site n'y écrive plus :
+// il a pu en rester d'anciennes sessions, et un test ne doit pas
+// dépendre de ce qui traîne.
 beforeEach(() => {
+    cy.clearAllSessionStorage()
     cy.clearLocalStorage()
 })

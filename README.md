@@ -185,7 +185,9 @@ client : il est imposé par le serveur à l'inscription, et relu en base à
 chaque requête.
 
 **La session** est un jeton signé en HMAC-SHA256, valable 7 jours, rangé dans
-le `localStorage` du navigateur et renvoyé dans l'en-tête `Authorization`.
+le `sessionStorage` du navigateur et renvoyé dans l'en-tête `Authorization`.
+Ce rangement appartient à l'onglet : le fermer efface la session, et il
+faut se reconnecter. Un rechargement, lui, ne change rien.
 Son contenu (`id` + date d'expiration) est lisible par tout le monde — ce
 n'est pas un secret ; c'est la signature, impossible à recalculer sans
 `SESSION_SECRET`, qui empêche de le falsifier.
