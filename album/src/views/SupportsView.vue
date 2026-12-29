@@ -472,14 +472,16 @@ h1 {
    permet de poser la croix dans son coin. */
 .apercu {
     position: relative;
-    width: 62px;
-    height: 62px;
+    width: 60px;
+    height: 80px;
     border-radius: 8px;
     overflow: hidden;
     background: #f0e9e6;
     flex-shrink: 0;
 }
-.apercu img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* `contain` comme la vignette de la liste : l'aperçu sert à reconnaître
+   ce qu'on vient de choisir, et une couverture rognée ne le dit plus. */
+.apercu img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .retirer {
     position: absolute;
     top: 2px;
@@ -514,13 +516,36 @@ h1 {
     padding: 14px 16px;
     box-shadow: 0 1px 3px rgba(0,0,0,0.04);
 }
-/* La vignette de la carte : un carré discret à gauche du titre, qui ne
-   doit ni s'étirer ni pousser le reste à la ligne. */
+/* L'image de la carte, à gauche du titre. Elle ne doit pas être écrasée
+   par le reste, d'où le `flex-shrink: 0` : la carte se replie en
+   plusieurs lignes plutôt que de la rétrécir.
+
+   `height: auto` lui laisse ses proportions d'origine, quelles qu'elles
+   soient : une couverture de livre est haute, la capture d'un site est
+   large, et aucune ne doit être ramenée de force à un format qui n'est
+   pas le sien.
+
+   `contain` et non `cover` : une couverture rognée perd justement son
+   titre, qui est ce qu'on vient y lire. Il n'intervient que lorsque le
+   garde-fou de hauteur s'applique ; le fond clair occupe alors les
+   bords laissés libres. */
 .vignette {
-    width: 44px;
-    height: 44px;
-    border-radius: 8px;
-    object-fit: cover;
+    /* Assez grande pour qu'on lise ce qui est écrit sur une couverture,
+       jusqu'au sous-titre. `min` la ramène à la largeur disponible sur
+       un téléphone, où 300 px déborderaient.
+
+       Attention : une photo de produit porte souvent de larges marges
+       blanches autour de l'objet. Le cadre les agrandit avec le reste,
+       et l'on gagne alors davantage à recadrer la photo avant de
+       l'envoyer qu'à pousser ce nombre. */
+    width: min(300px, 100%);
+    height: auto;
+    /* Garde-fou pour une image très haute : passé cette hauteur, c'est
+       `contain` qui ajuste, sans jamais déformer. */
+    max-height: 400px;
+    border-radius: 10px;
+    object-fit: contain;
+    background: #f6f1ef;
     flex-shrink: 0;
     display: block;
 }
