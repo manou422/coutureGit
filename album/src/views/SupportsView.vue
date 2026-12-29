@@ -47,6 +47,22 @@
                        class="champ-lien" placeholder="https://..." />
                 <button type="submit" :disabled="!nom.trim() || occupe">Ajouter</button>
             </div>
+
+            <!-- La couverture du livre, du magazine, ou la page d'accueil
+                 du site. Facultative : un support sans photo reste un
+                 support, et la liste s'affiche très bien sans. -->
+            <div class="ajout-ligne">
+                <label class="champ-photo">
+                    Photo <span class="facultatif">(facultative)</span>
+                    <input type="file" accept="image/*" @change="choisirPhoto" />
+                </label>
+                <p v-if="photoEnCours" class="indication">Optimisation en cours...</p>
+                <div v-else-if="photo" class="apercu">
+                    <img :src="photo" alt="" />
+                    <button type="button" class="retirer" aria-label="Retirer la photo"
+                            @click="photo = null">×</button>
+                </div>
+            </div>
         </form>
 
         <p v-if="erreur" class="erreur">{{ erreur }}</p>
@@ -72,6 +88,22 @@
                     </div>
                     <input v-if="formType === 'site'" v-model="formLien" type="url" maxlength="500"
                            class="champ-renomme" placeholder="https://..." />
+
+                    <!-- `apercuPhoto` montre la nouvelle photo si l'on vient
+                         d'en choisir une, et celle déjà en base sinon. -->
+                    <div class="ligne-edition">
+                        <label class="champ-photo">
+                            Photo
+                            <input type="file" accept="image/*" @change="choisirPhotoModifiee" />
+                        </label>
+                        <p v-if="photoEnCours" class="indication">Optimisation en cours...</p>
+                        <div v-else-if="apercuPhoto(s)" class="apercu">
+                            <img :src="apercuPhoto(s)" alt="" />
+                            <button type="button" class="retirer" aria-label="Retirer la photo"
+                                    @click="retirerPhotoModifiee">×</button>
+                        </div>
+                    </div>
+
                     <div class="actions">
                         <button class="btn-ok" @click="validerModification(s)">Valider</button>
                         <button class="btn-gris" @click="annulerModification">Annuler</button>
@@ -79,6 +111,12 @@
                 </template>
 
                 <template v-else>
+                    <!-- L'empreinte accompagne l'adresse : elle change avec la
+                         photo, de sorte que le navigateur ne peut pas resservir
+                         la précédente. Le serveur ne la lit pas. -->
+                    <img v-if="s.empreintePhoto" class="vignette"
+                         :src="`/api/supports/${s.id}/image?v=${s.empreintePhoto}`"
+                         :alt="`Couverture de ${s.nom}`" />
                     <span class="nom">
                         {{ s.nom }}
                         <span class="badge" :class="`badge-${s.type}`">{{ libelleDuType(s.type) }}</span>
@@ -116,16 +154,27 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { estAdmin } from '../stores/auth.js'
+import { redimensionner } from '../utils/image.js'
 import {
     supports, TYPES, libelleDuType,
     chargerSupports, ajouterSupport, modifierSupport, supprimerSupport
 } from '../stores/supports.js'
+
+// Une couverture de livre n'a pas besoin de la pleine définition d'un
+// appareil photo : 600 px suffisent largement à la vignette comme à
+// l'aperçu, et la base est partagée avec les créations, dont les photos
+// pèsent déjà lourd.
+const LARGEUR_PHOTO = 600
 
 // Le formulaire d'ajout.
 const nom    = ref('')
 const type   = ref('livre')
 const nombre = ref(0)
 const lien   = ref('')
+const photo  = ref(null)   // la photo choisie, en « data URL »
+
+// Vrai pendant la réduction d'une image, qui prend un instant.
+const photoEnCours = ref(false)
 
 const erreur = ref('')
 const occupe = ref(false)
@@ -137,11 +186,73 @@ const formType   = ref('livre')
 const formNombre = ref(0)
 const formLien   = ref('')
 
+// La photo en cours de modification. `formPhoto` vaut la nouvelle image,
+// ou null si on demande le retrait. `formPhotoTouchee` dit si l'on y a
+// touché du tout : sans lui, on ne saurait pas distinguer « retirer la
+// photo » de « ne rien changer », et renommer un support effacerait sa
+// couverture.
+const formPhoto        = ref(null)
+const formPhotoTouchee = ref(false)
+
 // Le total affiché en tête. `nombre` est déjà un entier côté serveur.
 const totalProjets = computed(() =>
     supports.value.reduce((somme, s) => somme + s.nombre, 0))
 
 onMounted(chargerSupports)
+
+
+/* --- Choisir une photo ---------------------------------------------- *
+ *
+ * Le navigateur réduit l'image avant l'envoi, comme pour les créations :
+ * le serveur ne reçoit jamais les six mégaoctets d'origine.
+ *
+ * Le champ fichier est vidé après coup : sans cela, rechoisir exactement
+ * le même fichier ne déclencherait aucun événement, le champ n'ayant pas
+ * changé.
+ */
+async function lireFichierChoisi(evenement) {
+    const fichier = evenement.target.files?.[0]
+    evenement.target.value = ''
+    if (!fichier) return null
+
+    erreur.value = ''
+    photoEnCours.value = true
+    try {
+        return await redimensionner(fichier, LARGEUR_PHOTO)
+    } catch (e) {
+        erreur.value = e.message
+        return null
+    } finally {
+        photoEnCours.value = false
+    }
+}
+
+async function choisirPhoto(evenement) {
+    const image = await lireFichierChoisi(evenement)
+    if (image) photo.value = image
+}
+
+async function choisirPhotoModifiee(evenement) {
+    const image = await lireFichierChoisi(evenement)
+    if (!image) return
+    formPhoto.value        = image
+    formPhotoTouchee.value = true
+}
+
+function retirerPhotoModifiee() {
+    formPhoto.value        = null
+    formPhotoTouchee.value = true
+}
+
+// Ce que montre l'aperçu pendant une modification : la nouvelle photo si
+// l'on vient d'en choisir une, celle déjà en base sinon — et rien du tout
+// si l'on vient de la retirer.
+function apercuPhoto(support) {
+    if (formPhotoTouchee.value) return formPhoto.value
+    return support.empreintePhoto
+        ? `/api/supports/${support.id}/image?v=${support.empreintePhoto}`
+        : null
+}
 
 
 async function creer() {
@@ -152,11 +263,13 @@ async function creer() {
             nom:    nom.value,
             type:   type.value,
             nombre: nombre.value,
-            lien:   lien.value
+            lien:   lien.value,
+            photo:  photo.value
         })
         nom.value    = ''
         nombre.value = 0
         lien.value   = ''
+        photo.value  = null
     } catch (e) {
         erreur.value = e.message
     } finally {
@@ -172,23 +285,35 @@ function ouvrirModification(support) {
     formType.value   = support.type
     formNombre.value = support.nombre
     formLien.value   = support.lien || ''
+    // On repart de « photo inchangée » : tant qu'on n'y touche pas, celle
+    // déjà en base reste.
+    formPhoto.value        = null
+    formPhotoTouchee.value = false
 }
 
 function annulerModification() {
-    modifieId.value = null
+    modifieId.value        = null
+    formPhoto.value        = null
+    formPhotoTouchee.value = false
 }
 
 async function validerModification(support) {
     erreur.value = ''
     occupe.value = true
     try {
-        await modifierSupport(support.id, {
+        // `photo` n'est jointe QUE si l'on y a touché. Son absence dit au
+        // serveur de laisser celle d'avant ; sa présence à null, de la
+        // retirer.
+        const champs = {
             nom:    formNom.value,
             type:   formType.value,
             nombre: formNombre.value,
             lien:   formLien.value
-        })
-        modifieId.value = null
+        }
+        if (formPhotoTouchee.value) champs.photo = formPhoto.value
+
+        await modifierSupport(support.id, champs)
+        annulerModification()
     } catch (e) {
         erreur.value = e.message
     } finally {
@@ -203,6 +328,8 @@ async function incrementer(support) {
     erreur.value = ''
     occupe.value = true
     try {
+        // `photo` volontairement absente : ce bouton ne compte que les
+        // projets, et ne doit rien changer d'autre.
         await modifierSupport(support.id, {
             nom:    support.nom,
             type:   support.type,
@@ -322,6 +449,54 @@ h1 {
 .ajout button:hover:not(:disabled) { background: #74463f; }
 .ajout button:disabled { background: #bbb; cursor: default; }
 
+/* --- La photo, dans les deux formulaires --- */
+/* Le libellé entoure le champ fichier : cliquer le texte ouvre le
+   sélecteur, comme pour les autres champs de la page. */
+.champ-photo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 0.85rem;
+    color: #666;
+}
+.champ-photo input[type="file"] {
+    font-size: 0.82rem;
+    font-family: inherit;
+    max-width: 230px;
+}
+.facultatif { color: #999; font-size: 0.8rem; }
+.indication { font-size: 0.82rem; color: #777; }
+
+/* L'aperçu et sa croix de retrait. `position: relative` sur la boîte
+   permet de poser la croix dans son coin. */
+.apercu {
+    position: relative;
+    width: 62px;
+    height: 62px;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #f0e9e6;
+    flex-shrink: 0;
+}
+.apercu img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.retirer {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: rgba(0,0,0,0.6);
+    color: #fff;
+    font-size: 0.9rem;
+    line-height: 1;
+    cursor: pointer;
+}
+.retirer:hover { background: rgba(0,0,0,0.78); }
+
 /* --- La liste --- */
 .grille {
     display: flex;
@@ -339,8 +514,18 @@ h1 {
     padding: 14px 16px;
     box-shadow: 0 1px 3px rgba(0,0,0,0.04);
 }
+/* La vignette de la carte : un carré discret à gauche du titre, qui ne
+   doit ni s'étirer ni pousser le reste à la ligne. */
+.vignette {
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    object-fit: cover;
+    flex-shrink: 0;
+    display: block;
+}
 .nom {
-    flex: 1 1 200px;
+    flex: 1 1 160px;
     font-weight: 600;
     color: #444;
     font-size: 0.98rem;

@@ -221,6 +221,7 @@ sécurité, elle, est entièrement du côté serveur.
 | `POST` `PUT` `DELETE /api/photos` | admin | ajouter, modifier, supprimer |
 | `GET /api/categories` | **tous** | la liste, avec les compteurs |
 | `GET /api/supports` | **tous** | les supports et leurs compteurs |
+| `GET /api/supports/:id/image` | **tous** | la photo d'un support |
 | `POST` `PUT` `DELETE /api/supports` | admin | ajouter, modifier, supprimer |
 | `POST` `PUT` `DELETE /api/categories` | admin | créer, renommer, supprimer |
 | `PATCH /api/categories/:id/visibilite` | admin | masquer / rendre visible |

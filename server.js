@@ -579,6 +579,10 @@ async function preparerLaBase() {
     // d'avant cette colonne valent 0, soit « terminée » — c'est bien ce
     // qu'elles sont, l'album n'ayant contenu que du fini jusqu'ici.
     await ajouterColonneSiAbsente('creations', 'enCours', 'TINYINT(1) NOT NULL DEFAULT 0')
+    // La couverture d'un livre, d'un magazine, la page d'accueil d'un
+    // site : facultative, d'où le NULL. Rangée comme les photos des
+    // créations, en « data URL » base64.
+    await ajouterColonneSiAbsente('supports', 'photo', 'LONGBLOB NULL')
 
     await reprendreLesCategoriesDejaEmployees()
     await reprendreLesPhotosDesAnciennesCreations()
@@ -1426,17 +1430,55 @@ function nettoyerLienSupport(valeur, type) {
 }
 
 
+// La photo d'un support, facultative. Trois réponses possibles, et la
+// distinction compte :
+//
+//   undefined  le corps n'en parle pas — on ne touche pas à l'existante ;
+//   null       on demande à la retirer ;
+//   une chaîne la nouvelle photo, en « data URL ».
+//
+// Sans cette distinction, une modification qui ne parlerait que du nom
+// effacerait la photo au passage — le même piège que pour `enCours`.
+function lirePhotoSupport(corps) {
+    if (!('photo' in corps)) return undefined
+    const valeur = corps.photo
+    if (typeof valeur !== 'string' || !valeur.length) return null
+    return FORMAT_DATA_URL.test(valeur) ? valeur : null
+}
+
+
 // LISTE des supports, ouverte à tous. Les plus utilisés d'abord : c'est
 // l'ordre qui renseigne le plus sur un tel inventaire. Rien n'y est
 // personnel — des titres de livres, de magazines et des adresses de
 // sites — et savoir d'où viennent les modèles fait partie de ce qu'on
 // vient voir.
 app.get('/api/supports', authentifierSiPossible, async (req, res) => {
+    // La photo elle-même ne part pas avec la liste : quelques centaines
+    // d'octets au lieu de plusieurs Mo. Ce qui part, c'est une empreinte
+    // — les huit premiers caractères du MD5, calculé par MySQL sur la
+    // valeur stockée. Elle dit deux choses d'un coup : qu'il y a une
+    // photo, et laquelle.
+    //
+    // La page s'en sert pour demander l'image à /api/supports/<id>/image
+    // en joignant cette empreinte. L'adresse change donc quand la photo
+    // change, et le navigateur ne peut pas resservir la précédente —
+    // le défaut qui avait fait afficher une vignette périmée un jour
+    // durant dans la galerie.
     const [lignes] = await pool.query(`
-        SELECT id, nom, type, lien, nombre FROM supports
+        SELECT id, nom, type, lien, nombre, LEFT(MD5(photo), 8) AS empreintePhoto
+        FROM supports
         ORDER BY nombre DESC, nom
     `)
     res.json(lignes.map(l => ({ ...l, nombre: Number(l.nombre) })))
+})
+
+
+// LA PHOTO d'un support, ouverte à tous comme la liste. `?v=` n'est pas
+// lu : il ne sert qu'à distinguer deux versions auprès du navigateur.
+app.get('/api/supports/:id/image', authentifierSiPossible, async (req, res) => {
+    const [rows] = await pool.query('SELECT photo FROM supports WHERE id = ?', [req.params.id])
+    if (!rows.length || !rows[0].photo) return res.status(404).end()
+    envoyerImage(res, rows[0].photo.toString())
 })
 
 
@@ -1463,15 +1505,23 @@ app.post('/api/supports', authentifier, adminSeulement, async (req, res) => {
         return res.status(409).json({ erreur: `« ${existe[0].nom} » est déjà dans la liste` })
     }
 
+    // À l'ajout, pas de photo précédente à ménager : `undefined` vaut
+    // donc NULL, comme une demande de retrait.
+    const photo = lirePhotoSupport(req.body) ?? null
+
     const [r] = await pool.query(
-        'INSERT INTO supports (nom, type, lien, nombre) VALUES (?, ?, ?, ?)',
-        [nom, type, lien, nombre]
+        'INSERT INTO supports (nom, type, lien, nombre, photo) VALUES (?, ?, ?, ?, ?)',
+        [nom, type, lien, nombre, photo]
     )
-    res.json({ id: r.insertId, nom, type, lien, nombre })
+    res.json({
+        id: r.insertId, nom, type, lien, nombre,
+        empreintePhoto: photo ? empreinteDe(photo).slice(0, 8) : null
+    })
 })
 
 
-// MODIFICATION d'un support : son nom, son type, son lien, son compte.
+// MODIFICATION d'un support : son nom, son type, son lien, son compte,
+// sa photo.
 app.put('/api/supports/:id', authentifier, adminSeulement, async (req, res) => {
     const nom  = nettoyerNomSupport(req.body.nom)
     const type = nettoyerTypeSupport(req.body.type)
@@ -1495,11 +1545,28 @@ app.put('/api/supports/:id', authentifier, adminSeulement, async (req, res) => {
     const nombre = nettoyerNombreProjets(req.body.nombre)
     const lien   = nettoyerLienSupport(req.body.lien, type)
 
+    // `photo` absente du corps : le support garde la sienne. Sans cette
+    // précaution, renommer un support effacerait sa couverture au
+    // passage — et une photo perdue ne se retrouve pas.
+    const photo = lirePhotoSupport(req.body)
+    const colonnePhoto = photo === undefined ? '' : ', photo = ?'
+    const valeurPhoto  = photo === undefined ? [] : [photo]
+
     await pool.query(
-        'UPDATE supports SET nom = ?, type = ?, lien = ?, nombre = ? WHERE id = ?',
-        [nom, type, lien, nombre, req.params.id]
+        `UPDATE supports SET nom = ?, type = ?, lien = ?, nombre = ?${colonnePhoto} WHERE id = ?`,
+        [nom, type, lien, nombre, ...valeurPhoto, req.params.id]
     )
-    res.json({ id: Number(req.params.id), nom, type, lien, nombre })
+
+    // L'empreinte est relue en base plutôt que déduite : c'est elle qui
+    // fait autorité, que la photo ait changé ou non.
+    const [apres] = await pool.query(
+        'SELECT LEFT(MD5(photo), 8) AS empreintePhoto FROM supports WHERE id = ?',
+        [req.params.id])
+
+    res.json({
+        id: Number(req.params.id), nom, type, lien, nombre,
+        empreintePhoto: apres[0].empreintePhoto
+    })
 })
 
 
