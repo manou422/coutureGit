@@ -36,6 +36,18 @@
 
             <h1>{{ photo.titre }}</h1>
             <p v-if="photo.description">{{ photo.description }}</p>
+
+            <!-- D'où vient le modèle, quand on le sait. Le nom mène à la
+                 page des supports, où celui-ci est mis en avant : on y
+                 trouve sa couverture, son type et le nombre de projets
+                 qui en sont tirés. L'adresse d'un site, elle, s'y trouve
+                 aussi — inutile de doubler le lien ici. -->
+            <p v-if="photo.supportNom" class="support">
+                D'après
+                <RouterLink :to="{ path: '/supports', query: { support: photo.supportId } }">
+                    {{ photo.supportNom }}
+                </RouterLink>
+            </p>
         </template>
         <p v-else>Chargement...</p>
     </div>
@@ -177,6 +189,15 @@ onUnmounted(() => {
     .vignette:hover { transform: none; }
 }
 h1 { font-size: 1.8rem; color: #222; text-align: center; }
+/* La provenance, discrète : elle accompagne la création sans lui
+   disputer la vedette. */
+.support {
+    font-size: 0.92rem;
+    color: #7f6662;
+    font-style: italic;
+}
+.support a { color: #8e5c56; font-weight: 600; font-style: normal; text-decoration: none; }
+.support a:hover { text-decoration: underline; }
 p {
     font-size: 1rem;
     color: #555;

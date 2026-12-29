@@ -15,14 +15,19 @@ import { api } from './auth.js'
 
 export const supports = ref([])  // la liste, partagée par la page
 
-// Les trois types admis, dans l'ordre où le formulaire les propose. Le
+// Les types admis, dans l'ordre où le formulaire les propose. Le
 // serveur tient la même liste et refuse tout autre valeur : celle-ci ne
 // sert qu'à remplir le menu déroulant et à nommer les types à l'écran.
 export const TYPES = [
     { valeur: 'livre',    libelle: 'Livre' },
     { valeur: 'magazine', libelle: 'Magazine' },
-    { valeur: 'site',     libelle: 'Site internet' }
+    { valeur: 'site',     libelle: 'Site internet' },
+    { valeur: 'video',    libelle: 'Vidéo' }
 ]
+
+// Les types qui vivent en ligne, et peuvent donc porter une adresse. Le
+// serveur tient la même liste et écarte le lien des autres.
+export const TYPES_AVEC_LIEN = ['site', 'video']
 
 export function libelleDuType(valeur) {
     return TYPES.find(t => t.valeur === valeur)?.libelle || valeur

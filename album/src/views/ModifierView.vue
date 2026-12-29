@@ -44,6 +44,19 @@
                 </label>
             </div>
 
+
+            <!-- D'où vient le modèle. La liste est celle de la page
+                 « Supports utilisés » ; « Aucun « détache la création. -->
+            <div class="champ">
+                <label>Support utilisé <span class="optionnel">(facultatif)</span></label>
+                <select v-model="supportId" class="champ-support">
+                    <option :value="null">Aucun</option>
+                    <option v-for="s in supports" :key="s.id" :value="s.id">
+                        {{ s.nom }} — {{ libelleDuType(s.type) }}
+                    </option>
+                </select>
+            </div>
+
             <div class="champ">
                 <label>Description</label>
                 <textarea v-model="description" rows="4"></textarea>
@@ -88,6 +101,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, urlPhoto, categories, chargerCategories } from '../stores/auth.js'
+import { supports, chargerSupports, libelleDuType } from '../stores/supports.js'
 import { redimensionner } from '../utils/image.js'
 
 const LIMITE = 12
@@ -104,6 +118,7 @@ const photo       = ref(null)
 const titre       = ref('')
 const description = ref('')
 const categorie   = ref('')
+const supportId   = ref(null)
 const enCours     = ref(false)
 const succes      = ref(false)
 const erreur      = ref('')
@@ -136,6 +151,7 @@ let compteur = 0  // sert à fabriquer une clé unique par nouvelle photo
 // récupère ses photos une à une pour les afficher en aperçu.
 onMounted(async () => {
     chargerCategories()
+    chargerSupports()
     const res = await api(`/api/photos/${route.params.id}`)
     if (!res.ok) return
     photo.value       = await res.json()
@@ -143,6 +159,7 @@ onMounted(async () => {
     description.value = photo.value.description
     categorie.value   = photo.value.categorie || ''
     enCours.value     = !!photo.value.enCours
+    supportId.value   = photo.value.supportId ?? null
 
     elements.value = photo.value.images.map(img => ({
         cle: `existante-${img.id}`, existanteId: img.id, url: null
@@ -209,7 +226,8 @@ async function sauvegarder() {
         method: 'PUT',
         body:   JSON.stringify({
             titre: titre.value, description: description.value,
-            categorie: categorie.value, enCours: enCours.value, photos
+            categorie: categorie.value, enCours: enCours.value,
+            supportId: supportId.value, photos
         })
     })
     if (!res.ok) {
@@ -254,6 +272,21 @@ h1 { margin-bottom: 32px; color: #333; font-size: 1.6rem; }
 .champ { display: flex; flex-direction: column; gap: 6px; }
 label { font-weight: 600; color: #444; font-size: 0.9rem; }
 .optionnel { font-weight: 400; color: #999; font-size: 0.8rem; }
+/* Le menu déroulant des supports, aligné sur les autres champs : un
+   navigateur impose d'office sa propre police et son propre cadre aux
+   `select`, qui jureraient au milieu du formulaire. */
+.champ-support {
+    padding: 10px 14px;
+    border: 2px solid #ddd;
+    border-radius: 8px;
+    font-size: 1rem;
+    font-family: Arial, sans-serif;
+    background: #fff;
+    outline: none;
+    transition: border-color 0.2s;
+}
+.champ-support:focus { border-color: #8e5c56; }
+
 /* L'étiquette entoure la case : tout le libellé est donc cliquable. */
 .case {
     display: flex;

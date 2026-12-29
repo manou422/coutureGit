@@ -48,6 +48,24 @@
                 </label>
             </div>
 
+
+            <!-- D'où vient le modèle : un livre, un magazine, un site. La
+                 liste est celle de la page « Supports utilisés » ; elle
+                 reste vide tant qu'aucun support n'y a été ajouté. -->
+            <div class="champ">
+                <label>Support utilisé <span class="optionnel">(facultatif)</span></label>
+                <select v-model="supportId" class="champ-support">
+                    <option :value="null">Aucun</option>
+                    <option v-for="s in supports" :key="s.id" :value="s.id">
+                        {{ s.nom }} — {{ libelleDuType(s.type) }}
+                    </option>
+                </select>
+                <p v-if="!supports.length" class="poids">
+                    Aucun support enregistré pour l'instant. Vous pouvez en ajouter
+                    depuis la page « Supports utilisés ».
+                </p>
+            </div>
+
             <div class="champ">
                 <label>Description</label>
                 <textarea v-model="description" placeholder="Décrivez votre création..." rows="4"></textarea>
@@ -99,6 +117,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { categories, chargerCategories } from '../stores/auth.js'
+import { supports, chargerSupports, libelleDuType } from '../stores/supports.js'
 import { useRouter } from 'vue-router'
 import { ajouterPhoto } from '../stores/photos.js'
 import { redimensionner, poidsLisible } from '../utils/image.js'
@@ -109,6 +128,7 @@ const router      = useRouter()
 const titre       = ref('')
 const description = ref('')
 const categorie   = ref('')
+const supportId   = ref(null)
 const enCours     = ref(false)
 // L'état du formulaire. Chaque `ref` est une case mémoire surveillée :
 // modifier sa `.value` redessine la partie de l'écran qui l'utilise.
@@ -127,6 +147,8 @@ const categorieMasquee = computed(() =>
     categories.value.some(c => c.nom === categorie.value.trim() && !c.visible))
 
 onMounted(chargerCategories)
+// La liste des supports alimente le menu déroulant ci-dessus.
+onMounted(chargerSupports)
 
 
 // Appelée quand des fichiers sont choisis. Chaque photo est réduite
@@ -169,6 +191,7 @@ async function soumettre() {
             titre:       titre.value,
             description: description.value,
             categorie:   categorie.value,
+            supportId:   supportId.value,
             enCours:     enCours.value
         })
     } catch (e) {
@@ -238,6 +261,20 @@ input[type="text"], textarea {
     font-family: Arial, sans-serif;
 }
 input[type="text"]:focus, textarea:focus { border-color: #8e5c56; }
+/* Le menu déroulant des supports, aligné sur les autres champs : un
+   navigateur impose d'office sa propre police et son propre cadre aux
+   `select`, qui jureraient au milieu du formulaire. */
+.champ-support {
+    padding: 10px 14px;
+    border: 2px solid #ddd;
+    border-radius: 8px;
+    font-size: 1rem;
+    font-family: Arial, sans-serif;
+    background: #fff;
+    outline: none;
+    transition: border-color 0.2s;
+}
+.champ-support:focus { border-color: #8e5c56; }
 .apercu {
     margin-top: 10px;
     max-width: 100%;

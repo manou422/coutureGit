@@ -37,14 +37,12 @@
                 </select>
             </div>
             <div class="ajout-ligne">
-                <label class="champ-nombre">
-                    Projets réalisés
-                    <input v-model.number="nombre" type="number" min="0" max="9999" />
-                </label>
-                <!-- Le lien ne sert qu'aux sites : un nom sans adresse n'y
-                     mènerait à rien. Pour un livre, le champ n'a pas lieu d'être. -->
-                <input v-if="type === 'site'" v-model="lien" type="url" maxlength="500"
-                       class="champ-lien" placeholder="https://..." />
+                <!-- Le lien ne sert qu'à ce qui vit en ligne — un site, une
+                     vidéo : un nom sans adresse n'y mènerait à rien. Pour un
+                     livre, le champ n'a pas lieu d'être. -->
+                <input v-if="TYPES_AVEC_LIEN.includes(type)" v-model="lien" type="url"
+                       maxlength="500" class="champ-lien"
+                       :placeholder="type === 'video' ? 'https://... (lien de la vidéo)' : 'https://...'" />
                 <button type="submit" :disabled="!nom.trim() || occupe">Ajouter</button>
             </div>
 
@@ -68,7 +66,7 @@
         <p v-if="erreur" class="erreur">{{ erreur }}</p>
 
         <div v-if="supports.length" class="grille">
-            <div v-for="s in supports" :key="s.id" class="carte">
+            <div v-for="s in supports" :key="s.id" class="carte" :class="{ vise: supportVise === s.id }">
                 <!-- Un seul support se modifie à la fois : `modifieId` retient
                      lequel. Sa carte affiche alors ses champs à la place du
                      texte — Échap annule. -->
@@ -81,13 +79,10 @@
                                 {{ t.libelle }}
                             </option>
                         </select>
-                        <label class="champ-nombre">
-                            Projets
-                            <input v-model.number="formNombre" type="number" min="0" max="9999" />
-                        </label>
                     </div>
-                    <input v-if="formType === 'site'" v-model="formLien" type="url" maxlength="500"
-                           class="champ-renomme" placeholder="https://..." />
+                    <input v-if="TYPES_AVEC_LIEN.includes(formType)" v-model="formLien"
+                           type="url" maxlength="500" class="champ-renomme"
+                           placeholder="https://..." />
 
                     <!-- `apercuPhoto` montre la nouvelle photo si l'on vient
                          d'en choisir une, et celle déjà en base sinon. -->
@@ -126,7 +121,7 @@
                          garderait une prise sur celle-ci. -->
                     <a v-if="s.lien" :href="s.lien" class="lien-site"
                        target="_blank" rel="noopener noreferrer">
-                        Ouvrir le site
+                        {{ s.type === 'video' ? 'Voir la vidéo' : 'Ouvrir le site' }}
                     </a>
 
                     <span class="nombre">
@@ -134,9 +129,6 @@
                     </span>
 
                     <div v-if="estAdmin" class="actions">
-                        <button class="btn-plus" :disabled="occupe"
-                                title="Un projet de plus tiré de ce support"
-                                @click="incrementer(s)">+1</button>
                         <button class="btn-gris" @click="ouvrirModification(s)">Modifier</button>
                         <button class="btn-rouge" @click="supprimer(s)">Supprimer</button>
                     </div>
@@ -152,11 +144,12 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
+import { useRoute } from 'vue-router'
 import { estAdmin } from '../stores/auth.js'
 import { redimensionner } from '../utils/image.js'
 import {
-    supports, TYPES, libelleDuType,
+    supports, TYPES, TYPES_AVEC_LIEN, libelleDuType,
     chargerSupports, ajouterSupport, modifierSupport, supprimerSupport
 } from '../stores/supports.js'
 
@@ -169,7 +162,6 @@ const LARGEUR_PHOTO = 600
 // Le formulaire d'ajout.
 const nom    = ref('')
 const type   = ref('livre')
-const nombre = ref(0)
 const lien   = ref('')
 const photo  = ref(null)   // la photo choisie, en « data URL »
 
@@ -183,7 +175,6 @@ const occupe = ref(false)
 const modifieId  = ref(null)
 const formNom    = ref('')
 const formType   = ref('livre')
-const formNombre = ref(0)
 const formLien   = ref('')
 
 // La photo en cours de modification. `formPhoto` vaut la nouvelle image,
@@ -198,7 +189,22 @@ const formPhotoTouchee = ref(false)
 const totalProjets = computed(() =>
     supports.value.reduce((somme, s) => somme + s.nombre, 0))
 
-onMounted(chargerSupports)
+// `?support=12` dans l'adresse désigne un support à mettre en avant :
+// c'est par là qu'arrive quelqu'un venu d'une création, par le lien
+// « D'après... ».
+const route        = useRoute()
+const supportVise  = computed(() => Number(route.query.support) || null)
+
+// On attend que la liste soit affichée — `nextTick` — avant de chercher
+// la carte à montrer : elle n'existe pas encore au moment où la réponse
+// arrive. Une liste courte tient à l'écran, mais elle s'allongera.
+onMounted(async () => {
+    await chargerSupports()
+    if (!supportVise.value) return
+    await nextTick()
+    document.querySelector('.carte.vise')
+        ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+})
 
 
 /* --- Choisir une photo ---------------------------------------------- *
@@ -260,14 +266,12 @@ async function creer() {
     occupe.value = true
     try {
         await ajouterSupport({
-            nom:    nom.value,
-            type:   type.value,
-            nombre: nombre.value,
-            lien:   lien.value,
-            photo:  photo.value
+            nom:   nom.value,
+            type:  type.value,
+            lien:  lien.value,
+            photo: photo.value
         })
         nom.value    = ''
-        nombre.value = 0
         lien.value   = ''
         photo.value  = null
     } catch (e) {
@@ -283,7 +287,6 @@ function ouvrirModification(support) {
     modifieId.value  = support.id
     formNom.value    = support.nom
     formType.value   = support.type
-    formNombre.value = support.nombre
     formLien.value   = support.lien || ''
     // On repart de « photo inchangée » : tant qu'on n'y touche pas, celle
     // déjà en base reste.
@@ -305,37 +308,14 @@ async function validerModification(support) {
         // serveur de laisser celle d'avant ; sa présence à null, de la
         // retirer.
         const champs = {
-            nom:    formNom.value,
-            type:   formType.value,
-            nombre: formNombre.value,
-            lien:   formLien.value
+            nom:  formNom.value,
+            type: formType.value,
+            lien: formLien.value
         }
         if (formPhotoTouchee.value) champs.photo = formPhoto.value
 
         await modifierSupport(support.id, champs)
         annulerModification()
-    } catch (e) {
-        erreur.value = e.message
-    } finally {
-        occupe.value = false
-    }
-}
-
-
-// Le geste courant : un projet de plus tiré de ce support. On renvoie le
-// support entier, le serveur attendant toujours son nom et son type.
-async function incrementer(support) {
-    erreur.value = ''
-    occupe.value = true
-    try {
-        // `photo` volontairement absente : ce bouton ne compte que les
-        // projets, et ne doit rien changer d'autre.
-        await modifierSupport(support.id, {
-            nom:    support.nom,
-            type:   support.type,
-            nombre: support.nombre + 1,
-            lien:   support.lien || ''
-        })
     } catch (e) {
         erreur.value = e.message
     } finally {
@@ -414,26 +394,6 @@ h1 {
     transition: border-color 0.2s;
 }
 .ajout input:focus, .ajout select:focus { border-color: #8e5c56; }
-/* Le libellé entoure son champ : les deux restent solidaires quand la
-   ligne se replie sur un écran étroit. */
-.champ-nombre {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 0.85rem;
-    color: #666;
-    white-space: nowrap;
-}
-.champ-nombre input {
-    width: 86px;
-    padding: 11px 10px;
-    border: 2px solid #ddd;
-    border-radius: 8px;
-    font-size: 1rem;
-    font-family: inherit;
-    outline: none;
-}
-.champ-nombre input:focus { border-color: #8e5c56; }
 .ajout button {
     padding: 11px 20px;
     background: #8e5c56;
@@ -549,6 +509,13 @@ h1 {
     flex-shrink: 0;
     display: block;
 }
+/* Le support désigné par l'adresse : un cadre coloré et un fond à peine
+   teinté suffisent à le désigner parmi les autres, sans crier. */
+.carte.vise {
+    border-color: #8e5c56;
+    box-shadow: 0 0 0 2px rgba(142, 92, 86, 0.18);
+    background: #fdfaf9;
+}
 .nom {
     flex: 1 1 160px;
     font-weight: 600;
@@ -571,6 +538,7 @@ h1 {
 .badge-livre    { background: #efe4fb; color: #6b3fa0; }
 .badge-magazine { background: #fbe9e4; color: #a0533f; }
 .badge-site     { background: #e2eff0; color: #2f6b70; }
+.badge-video    { background: #fdeaf1; color: #9c3a63; }
 
 .lien-site {
     font-size: 0.82rem;
@@ -600,9 +568,6 @@ h1 {
     cursor: pointer;
     transition: background 0.2s;
 }
-.btn-plus   { background: #e8ddd9; color: #6b4a45; font-weight: 700; }
-.btn-plus:hover:not(:disabled) { background: #dbcbc6; }
-.btn-plus:disabled { opacity: 0.5; cursor: default; }
 .btn-gris   { background: #eee; color: #555; }
 .btn-gris:hover { background: #e2e2e2; }
 .btn-rouge  { background: #fbe9e7; color: #c0392b; }
@@ -635,7 +600,6 @@ h1 {
     background: #fff;
     outline: none;
 }
-.ligne-edition .champ-nombre input { width: 80px; padding: 9px 10px; }
 
 .erreur {
     color: #c0392b;

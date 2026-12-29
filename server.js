@@ -583,6 +583,15 @@ async function preparerLaBase() {
     // site : facultative, d'où le NULL. Rangée comme les photos des
     // créations, en « data URL » base64.
     await ajouterColonneSiAbsente('supports', 'photo', 'LONGBLOB NULL')
+    // Le support dont la création est tirée : le livre, le magazine ou le
+    // site où l'on a pris le modèle. Facultatif — beaucoup de créations
+    // ne viennent de nulle part, et celles d'avant cette colonne n'ont
+    // aucune raison d'être rattachées à quoi que ce soit.
+    //
+    // Pas de clé étrangère, comme pour `categorie` : c'est la route de
+    // suppression d'un support qui détache les créations, plutôt qu'une
+    // contrainte qui les emporterait ou bloquerait la suppression.
+    await ajouterColonneSiAbsente('creations', 'supportId', 'INT NULL')
 
     await reprendreLesCategoriesDejaEmployees()
     await reprendreLesPhotosDesAnciennesCreations()
@@ -1046,6 +1055,26 @@ function lireEnCours(corps) {
 }
 
 
+// Le support d'où vient une création. Trois réponses, comme ailleurs :
+//
+//   undefined  le corps n'en parle pas — on ne change rien ;
+//   null       « aucun support », ou un identifiant qu'on ne reconnaît pas ;
+//   un nombre  le support, dont l'existence vient d'être vérifiée.
+//
+// Un identifiant inconnu vaut NULL plutôt qu'une erreur : la création
+// compte plus que sa provenance, et refuser de l'enregistrer pour un
+// support entre-temps supprimé serait disproportionné.
+async function lireSupportId(corps) {
+    if (!('supportId' in corps)) return undefined
+
+    const id = Number.parseInt(corps.supportId, 10)
+    if (!Number.isInteger(id) || id <= 0) return null
+
+    const [rows] = await pool.query('SELECT id FROM supports WHERE id = ?', [id])
+    return rows.length ? id : null
+}
+
+
 // Même travail pour le titre d'une création, à la longueur de sa colonne.
 //
 // C'est cette forme nettoyée qui sert à reconnaître un doublon : sans le
@@ -1398,7 +1427,7 @@ app.delete('/api/categories/:id', authentifier, adminSeulement, async (req, res)
 // Les trois seuls types admis. La liste est contrôlée ici et pas
 // seulement dans le formulaire : un type inventé rendrait la page
 // incapable de ranger la ligne.
-const TYPES_SUPPORT = ['livre', 'magazine', 'site']
+const TYPES_SUPPORT = ['livre', 'magazine', 'site', 'video']
 
 function nettoyerNomSupport(valeur) {
     if (typeof valeur !== 'string') return null
@@ -1410,20 +1439,14 @@ function nettoyerTypeSupport(valeur) {
     return TYPES_SUPPORT.includes(valeur) ? valeur : null
 }
 
-// Le nombre de projets tirés du support. Négatif ou non numérique vaut
-// zéro ; le plafond évite qu'une faute de frappe inscrive un million.
-function nettoyerNombreProjets(valeur) {
-    const n = Number.parseInt(valeur, 10)
-    if (!Number.isFinite(n) || n < 0) return 0
-    return Math.min(n, 9999)
-}
+// Le lien n'a de sens que pour ce qui se trouve en ligne : un site, une
+// vidéo. Pour un livre ou un magazine on le laisse tomber plutôt que de
+// garder une adresse qui ne sera jamais montrée. On n'accepte que
+// http(s) — un `javascript:` recopié dans un href s'exécuterait au clic.
+const TYPES_AVEC_LIEN = ['site', 'video']
 
-// Le lien n'a de sens que pour un site : pour un livre ou un magazine on
-// le laisse tomber plutôt que de garder une adresse qui ne sera jamais
-// montrée. On n'accepte que http(s) — un `javascript:` recopié dans un
-// href s'exécuterait au clic.
 function nettoyerLienSupport(valeur, type) {
-    if (type !== 'site' || typeof valeur !== 'string') return null
+    if (!TYPES_AVEC_LIEN.includes(type) || typeof valeur !== 'string') return null
     const propre = valeur.trim().slice(0, 500)
     if (!propre.length) return null
     return /^https?:\/\//i.test(propre) ? propre : null
@@ -1464,10 +1487,18 @@ app.get('/api/supports', authentifierSiPossible, async (req, res) => {
     // change, et le navigateur ne peut pas resservir la précédente —
     // le défaut qui avait fait afficher une vignette périmée un jour
     // durant dans la galerie.
+    // `nombre` n'est plus une valeur saisie mais un compte : celui des
+    // créations qui se réclament de ce support. Il ne peut donc jamais
+    // se tromper, ni demander d'être corrigé à la main.
+    //
+    // La colonne `nombre` subsiste en base, inutilisée : elle garde les
+    // valeurs saisies autrefois, au cas où l'on voudrait y revenir.
     const [lignes] = await pool.query(`
-        SELECT id, nom, type, lien, nombre, LEFT(MD5(photo), 8) AS empreintePhoto
-        FROM supports
-        ORDER BY nombre DESC, nom
+        SELECT s.id, s.nom, s.type, s.lien,
+               (SELECT COUNT(*) FROM creations c WHERE c.supportId = s.id) AS nombre,
+               LEFT(MD5(s.photo), 8) AS empreintePhoto
+        FROM supports s
+        ORDER BY nombre DESC, s.nom
     `)
     res.json(lignes.map(l => ({ ...l, nombre: Number(l.nombre) })))
 })
@@ -1493,8 +1524,7 @@ app.post('/api/supports', authentifier, adminSeulement, async (req, res) => {
         })
     }
 
-    const nombre = nettoyerNombreProjets(req.body.nombre)
-    const lien   = nettoyerLienSupport(req.body.lien, type)
+    const lien = nettoyerLienSupport(req.body.lien, type)
 
     // Deux supports de même nom ET de même type sont forcément le même :
     // on refuse. Le même titre sous deux types reste possible — un
@@ -1510,11 +1540,12 @@ app.post('/api/supports', authentifier, adminSeulement, async (req, res) => {
     const photo = lirePhotoSupport(req.body) ?? null
 
     const [r] = await pool.query(
-        'INSERT INTO supports (nom, type, lien, nombre, photo) VALUES (?, ?, ?, ?, ?)',
-        [nom, type, lien, nombre, photo]
+        'INSERT INTO supports (nom, type, lien, photo) VALUES (?, ?, ?, ?)',
+        [nom, type, lien, photo]
     )
+    // Un support qui vient de naître n'a aucune création à son actif.
     res.json({
-        id: r.insertId, nom, type, lien, nombre,
+        id: r.insertId, nom, type, lien, nombre: 0,
         empreintePhoto: photo ? empreinteDe(photo).slice(0, 8) : null
     })
 })
@@ -1542,8 +1573,7 @@ app.put('/api/supports/:id', authentifier, adminSeulement, async (req, res) => {
         return res.status(409).json({ erreur: 'Un autre support porte déjà ce nom, du même type' })
     }
 
-    const nombre = nettoyerNombreProjets(req.body.nombre)
-    const lien   = nettoyerLienSupport(req.body.lien, type)
+    const lien = nettoyerLienSupport(req.body.lien, type)
 
     // `photo` absente du corps : le support garde la sienne. Sans cette
     // précaution, renommer un support effacerait sa couverture au
@@ -1553,18 +1583,21 @@ app.put('/api/supports/:id', authentifier, adminSeulement, async (req, res) => {
     const valeurPhoto  = photo === undefined ? [] : [photo]
 
     await pool.query(
-        `UPDATE supports SET nom = ?, type = ?, lien = ?, nombre = ?${colonnePhoto} WHERE id = ?`,
-        [nom, type, lien, nombre, ...valeurPhoto, req.params.id]
+        `UPDATE supports SET nom = ?, type = ?, lien = ?${colonnePhoto} WHERE id = ?`,
+        [nom, type, lien, ...valeurPhoto, req.params.id]
     )
 
     // L'empreinte est relue en base plutôt que déduite : c'est elle qui
     // fait autorité, que la photo ait changé ou non.
-    const [apres] = await pool.query(
-        'SELECT LEFT(MD5(photo), 8) AS empreintePhoto FROM supports WHERE id = ?',
-        [req.params.id])
+    const [apres] = await pool.query(`
+        SELECT LEFT(MD5(photo), 8) AS empreintePhoto,
+               (SELECT COUNT(*) FROM creations c WHERE c.supportId = ?) AS nombre
+        FROM supports WHERE id = ?
+    `, [req.params.id, req.params.id])
 
     res.json({
-        id: Number(req.params.id), nom, type, lien, nombre,
+        id: Number(req.params.id), nom, type, lien,
+        nombre: Number(apres[0].nombre),
         empreintePhoto: apres[0].empreintePhoto
     })
 })
@@ -1576,8 +1609,14 @@ app.delete('/api/supports/:id', authentifier, adminSeulement, async (req, res) =
     const [actuel] = await pool.query('SELECT id FROM supports WHERE id = ?', [req.params.id])
     if (!actuel.length) return res.status(404).json({ erreur: 'Support introuvable' })
 
+    // Les créations qui s'en réclamaient ne sont jamais supprimées :
+    // elles perdent simplement leur provenance, comme elles redeviennent
+    // « non classées » quand on efface leur catégorie.
+    const [detachees] = await pool.query(
+        'UPDATE creations SET supportId = NULL WHERE supportId = ?', [req.params.id])
+
     await pool.query('DELETE FROM supports WHERE id = ?', [req.params.id])
-    res.json({ success: true })
+    res.json({ success: true, detachees: detachees.affectedRows })
 })
 
 /* ------------------------------------------------------------------ *
@@ -1692,9 +1731,14 @@ app.get('/api/photos/:id/image', authentifierSiPossible, async (req, res) => {
 // sous forme d'identifiants seulement — chacune est ensuite chargée
 // séparément par la page.
 app.get('/api/photos/:id', authentifierSiPossible, async (req, res) => {
+    // Le nom du support accompagne son identifiant : la page le montre
+    // tel quel, sans avoir à redemander la liste entière pour un seul
+    // libellé.
     const [rows] = await pool.query(`
-        SELECT c.id, c.titre, c.description, c.categorie, c.enCours
+        SELECT c.id, c.titre, c.description, c.categorie, c.enCours,
+               c.supportId, s.nom AS supportNom, s.type AS supportType, s.lien AS supportLien
         FROM creations c
+        LEFT JOIN supports s ON s.id = c.supportId
         ${JOINTURE_VISIBILITE}
         WHERE c.id = ?
         ${filtreVisibilite(req.utilisateur)}
@@ -1774,10 +1818,15 @@ app.post('/api/photos', authentifier, adminSeulement, async (req, res) => {
     // `images[0]` est absent d'un projet sans photo : la colonne héritée
     // reçoit alors NULL, comme pour une création dont on retire toutes les
     // photos (voir mettreAJourLaCouverture).
+    // À l'ajout, rien à ménager : `undefined` vaut NULL, soit « aucun
+    // support ».
+    const supportId = (await lireSupportId(req.body)) ?? null
+
     const [result] = await pool.query(
-        'INSERT INTO creations (titre, description, categorie, enCours, photo) VALUES (?, ?, ?, ?, ?)',
+        `INSERT INTO creations (titre, description, categorie, enCours, supportId, photo)
+         VALUES (?, ?, ?, ?, ?, ?)`,
         [titre, description || '', nettoyerCategorie(req.body.categorie),
-         enCours, images[0] || null]
+         enCours, supportId, images[0] || null]
     )
     // Une ligne par photo ; `i` devient son rang (0 = couverture).
     for (const [i, img] of images.entries()) {
@@ -1856,7 +1905,7 @@ app.put('/api/photos/:id', authentifier, adminSeulement, async (req, res) => {
     if (!titre) return res.status(400).json({ erreur: 'Le titre est obligatoire' })
 
     const [actuelle] = await pool.query(
-        'SELECT titre, enCours FROM creations WHERE id = ?', [creationId])
+        'SELECT titre, enCours, supportId FROM creations WHERE id = ?', [creationId])
     if (!actuelle.length) return res.status(404).json({ erreur: 'Création introuvable' })
 
     // Le doublon n'est cherché que si le titre change vraiment. Sinon les
@@ -1880,6 +1929,13 @@ app.put('/api/photos/:id', authentifier, adminSeulement, async (req, res) => {
     const changeEnCours = req.body.enCours !== undefined
     const colonneEnCours = changeEnCours ? ', enCours = ?' : ''
     const valeurEnCours  = changeEnCours ? [lireEnCours(req.body)] : []
+
+    // Même précaution pour le support : absent du corps, il reste celui
+    // d'avant. Une requête qui ne parlerait que du titre ne doit pas
+    // détacher la création de son livre en silence.
+    const supportId = await lireSupportId(req.body)
+    const colonneSupport = supportId === undefined ? '' : ', supportId = ?'
+    const valeurSupport  = supportId === undefined ? [] : [supportId]
 
     // L'état visé, une fois cette requête appliquée.
     const seraEnCours = changeEnCours ? !!lireEnCours(req.body) : !!actuelle[0].enCours
@@ -1908,9 +1964,11 @@ app.put('/api/photos/:id', authentifier, adminSeulement, async (req, res) => {
     }
 
     await pool.query(
-        `UPDATE creations SET titre = ?, description = ?, categorie = ?${colonneEnCours} WHERE id = ?`,
+        `UPDATE creations
+         SET titre = ?, description = ?, categorie = ?${colonneEnCours}${colonneSupport}
+         WHERE id = ?`,
         [titre, description || '', nettoyerCategorie(req.body.categorie),
-         ...valeurEnCours, creationId]
+         ...valeurEnCours, ...valeurSupport, creationId]
     )
 
     if (!photosFournies) return res.json({ success: true })
@@ -1928,6 +1986,8 @@ app.put('/api/photos/:id', authentifier, adminSeulement, async (req, res) => {
 
 // SUPPRESSION d'une création. Ses photos suivent, via ON DELETE CASCADE.
 app.delete('/api/photos/:id', authentifier, adminSeulement, async (req, res) => {
+    // Rien à décompter : le nombre de projets d'un support se calcule à
+    // chaque lecture, et la création supprimée cesse d'y figurer d'office.
     await pool.query('DELETE FROM creations WHERE id = ?', [req.params.id])
     res.json({ success: true })
 })
